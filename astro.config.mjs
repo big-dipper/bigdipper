@@ -6,6 +6,15 @@ import starlightOpenAPI, { openAPISidebarGroups } from 'starlight-openapi';
 // SITE is the public address, used for absolute links; set it in the host's environment.
 // The docs live under /docs (Starlight); the rest of the site is plain Astro pages.
 export default defineConfig({
+  // Old addresses still linked from Little Dipper (the demo banner, invite pages) and from people's bookmarks.
+  redirects: {
+    '/get-started': '/start',
+    '/protect': '/data',
+    '/assistant': '/',
+    '/guide/railway': '/hosting',
+    '/hosting/cloud': '/hosting',
+    '/hosting/home': '/hosting',
+  },
   site: process.env.SITE || 'https://thebigdipper.org',
   base: process.env.BASE || '/',
   trailingSlash: 'ignore',
