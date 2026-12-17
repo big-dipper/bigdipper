@@ -51,7 +51,7 @@ export class FlyHost implements Host {
     const app = `ld-${randomBytes(4).toString('hex')}`;
     const region = n.region || this.o.region || 'dfw';
     const claimToken = randomBytes(16).toString('hex');
-    const url = `https://${app}.fly.dev`;
+    const url = n.hostname ? `https://${n.hostname}` : `https://${app}.fly.dev`;
 
     await this.api('POST', '/apps', { app_name: app, org_slug: this.o.org });
     try {
@@ -82,6 +82,16 @@ export class FlyHost implements Host {
       throw e;
     }
     return { id: app, url, claimUrl: `${url}/claim?token=${claimToken}`, region, createdAt: new Date().toISOString() };
+  }
+
+  dnsTarget(app: string) { return `${app}.fly.dev`; }
+
+  async addHostname(app: string, hostname: string) {
+    try {
+      await this.gql('mutation($appId: ID!, $hostname: String!) { addCertificate(appId: $appId, hostname: $hostname) { certificate { hostname } } }', { appId: app, hostname });
+    } catch (e) {
+      if (!/already|taken|exists/i.test(String(e))) throw e; // asking twice is fine
+    }
   }
 
   private async machine(app: string) {

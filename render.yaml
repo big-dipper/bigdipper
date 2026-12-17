@@ -6,6 +6,9 @@ services:
     runtime: static
     buildCommand: npm ci && npm run build
     staticPublishPath: dist
+    domains:
+      - thebigdipper.org
+      - www.thebigdipper.org
     envVars:
       - key: NODE_VERSION
         value: "22"
@@ -56,6 +59,11 @@ services:
       - key: BD_HOSTING_INVITES
         sync: false
       - key: BD_SITE_ORIGINS
-        value: https://bigdipper.onrender.com
+        value: https://thebigdipper.org,https://www.thebigdipper.org,https://bigdipper.onrender.com
+      # Short addresses for new nodes (jane.mylittledipper.org). The token is a secret: set it in the dashboard.
+      - key: BD_NODE_DOMAIN
+        value: mylittledipper.org
+      - key: CLOUDFLARE_API_TOKEN
+        sync: false
       - key: BD_HOSTING_IMAGE
         value: ghcr.io/big-dipper/littledipper:0.4.8

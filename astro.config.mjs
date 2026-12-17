@@ -6,7 +6,7 @@ import starlightOpenAPI, { openAPISidebarGroups } from 'starlight-openapi';
 // SITE is the public address, used for absolute links; set it in the host's environment.
 // The docs live under /docs (Starlight); the rest of the site is plain Astro pages.
 export default defineConfig({
-  site: process.env.SITE || 'https://bigdipper.onrender.com',
+  site: process.env.SITE || 'https://thebigdipper.org',
   base: process.env.BASE || '/',
   trailingSlash: 'ignore',
   integrations: [

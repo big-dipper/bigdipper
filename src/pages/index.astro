@@ -1,212 +1,261 @@
 ---
-import Base from '../layouts/Base.astro';
+/** The landing page: six beats (approved copy, Dec 14–15 2026). */
+import Night from '../layouts/Night.astro';
 import Sky from '../components/Sky.astro';
-import DomainIcon from '../components/DomainIcon.astro';
-import Paths from '../components/Paths.astro';
-import { DEMO_URL, HOSTED_MONTHLY, TRIAL_DAYS } from '../lib/config';
+import { DEMO_URL, HOSTED_MONTHLY, HOST_PARTNER, RAILWAY_TEMPLATE_URL, TRIAL_DAYS } from '../lib/config';
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const start = `${base}/start`;
 
-// What a Little Dipper holds, grouped the way a person thinks of it. Matches the record types in Little Dipper's catalog.
-// tone: which soft color the tile takes, so the grid reads at a glance.
-const cats: { icon: string; title: string; tone: string; items: string[] }[] = [
-  { icon: 'identity', title: 'Who you are', tone: 'navy', items: ['Names', 'Birth', 'IDs & passports', 'Citizenship'] },
-  { icon: 'journey', title: 'Where you’ve been', tone: 'teal', items: ['Addresses', 'Jobs', 'Schools', 'Travel'] },
-  { icon: 'health', title: 'Your health', tone: 'rose', items: ['Conditions', 'Medications', 'Allergies', 'Immunizations', 'Lab results'] },
-  { icon: 'money', title: 'Your money', tone: 'ochre', items: ['Accounts', 'Income', 'Transactions', 'Tax returns', 'Receipts'] },
-  { icon: 'belongings', title: 'What you own', tone: 'clay', items: ['Homes', 'Vehicles', 'Valuables', 'Insurance'] },
-  { icon: 'people', title: 'People & pets', tone: 'plum', items: ['Family', 'Friends', 'Pets', 'Memberships'] },
-  { icon: 'documents', title: 'Documents', tone: 'sage', items: ['Scans', 'Certificates', 'Contracts', 'Legal papers'] },
-  { icon: 'dates', title: 'Dates', tone: 'sky', items: ['Birthdays', 'Renewals', 'Expiry dates', 'Events'] },
-];
-
-/** Things people actually say to an assistant. Only what works today with an assistant like Claude or Muse. */
 const ASKS: [string, string][] = [
-  ['“Here’s a photo of my birth certificate. Add what it says.”', 'It reads the photo and suggests the entries. Nothing is saved until you OK it.'],
-  ['“What’s coming up this month that I need to deal with?”', 'Renewals, expiring IDs, birthdays and bills, gathered from everything you’ve kept.'],
-  ['“Where’s my car title, and when does my registration run out?”', 'Finds the document and the date in seconds.'],
-  ['“Go through my email and add my receipts from this year.”', 'Files each one, with where it came from, ready for returns, warranties and taxes.'],
-  ['“Help me fill in this rental application.”', 'Pulls your past addresses, jobs and references, for you to check.'],
-  ['“I have debts in collections. Help me make a plan.”', 'Lays out who you owe and what, and helps you decide what to tackle first.'],
-  ['“Write my résumé from my work history.”', 'Uses the jobs, schools and dates you’ve already recorded.'],
-  ['“What does my accountant need from me for taxes?”', 'Gathers your income, receipts and statements so you can send them.'],
+  ['Here’s a photo of my birth certificate. Add what it says.', 'It reads the photo and suggests the entries. Nothing is saved until you OK it.'],
+  ['What’s coming up this month that I need to deal with?', 'Renewals, expiring IDs, birthdays and bills — gathered from everything you’ve kept.'],
+  ['Help me fill in this rental application.', 'It pulls your past addresses, jobs and references, ready for you to check. A minute, not an afternoon.'],
+  ['I have debts in collections. Help me make a plan.', 'It lays out who you owe and what, and helps you decide what to tackle first.'],
 ];
 ---
-<Base night title="Little Dipper: life management for the AI era" description={`Little Dipper is a private home for all of your life’s data, on a server that belongs to you. We can host it for you: free for ${TRIAL_DAYS} days, then ${HOSTED_MONTHLY} a month.`}>
-  <div class="night-hero">
+<Night
+  title="Big Dipper — Let the internet come to you"
+  description={`Your life, your data, your AI — on a server that belongs to you. We host it for you: free for ${TRIAL_DAYS} days, then ${HOSTED_MONTHLY} a month.`}
+  sticky="Let the internet come to you."
+  links={[['What it does', '#ask'], ['You stay in charge', '#leash'], ['Pricing', '#start'], ['Try the demo', DEMO_URL]]}
+>
+  <header class="hero home-hero">
     <Sky />
-    <div class="wrap hero-grid">
-      <div>
-        <div class="kicker">Friends and family beta</div>
-        <div class="wordmark">Little Dipper</div>
-        <h1>Life management for the AI&nbsp;era.</h1>
-        <p class="lede">A private home for all of your life’s data, on a server that belongs to you.</p>
-        <div class="actions">
-          <a class="btn btn-primary btn-lg" href={`${base}/hosting`}>Get your Little Dipper</a>
-          <a class="btn btn-ghost btn-lg" href={DEMO_URL}>Try the demo</a>
-        </div>
+    <div class="wrap"><div class="hero-words">
+      <div class="eyebrow">Digital sovereignty, for everyone</div>
+      <h1>Let the internet<br /><em>come to you.</em></h1>
+      <p class="sub">Little Dipper is a private home for your life, on a server that belongs to you.
+        Today, your AI helps you keep it in order. Tomorrow, your bank, your doctor and your city come to you.</p>
+      <div class="cta-row">
+        <a class="btn" href={start}>Start yours — one click, free for {TRIAL_DAYS} days</a>
+        <a class="btn ghost" href={DEMO_URL}>Try the demo</a>
       </div>
-    </div>
-  </div>
-  <div class="dawn" aria-hidden="true"></div>
+      <p class="fineprint"><b>{HOSTED_MONTHLY}/month</b> after the trial · No card to start · Open source · Move or cancel anytime</p>
 
-  <section class="wrap" id="what">
-    <div class="kicker">Everything about your life, in one place</div>
-    <h2>The things you’re always looking for</h2>
-    <p class="note" style="margin-top: -4px">Every address for the last five years? Your passport number? Last year’s tax return? A minute, not an afternoon.</p>
-    <div class="cats">
-      {cats.map((c) => (
-        <div class={`cat tone-${c.tone}`}>
-          <span class="cat-icon"><DomainIcon name={c.icon} size={34} /></span>
-          <h3>{c.title}</h3>
-          <ul class="chips">{c.items.map((i) => <li>{i}</li>)}</ul>
-        </div>
-      ))}
+    </div></div>
+  </header>
+  <section class="names" aria-label="Little Dipper and Big Dipper">
+    <div class="wrap names-grid">
+      <div class="name">
+        <div class="kicker">Little Dipper</div>
+        <h2>Yours.</h2>
+        <p>Your documents, dates and the people in your life, with an AI that works for you.</p>
+      </div>
+      <div class="name">
+        <div class="kicker">Big Dipper</div>
+        <h2>The nonprofit behind it.</h2>
+        <p>Sets the standard, and can host it for you.</p>
+      </div>
     </div>
   </section>
 
-  <section class="wrap" id="deal">
-    <div class="kicker kicker-lg">A different kind of deal</div>
-    <h2>Free software. Your choice of home.</h2>
-    <p class="lede" style="font-size: 18px">Little Dipper is free and open source. It runs on a computer of its own that answers only to you. No ads, and no one in the middle. Choose how much you want to look after yourself.</p>
-    <Paths />
+  <section class="alt problem">
+    <div class="wrap">
+      <p class="lines">
+        Your life is scattered across a hundred accounts.
+        <span class="dim">Your AI knows none of it — or worse, a platform owns all of it.</span><br />
+        <span class="glow">Little Dipper brings it home.</span>
+      </p>
+    </div>
   </section>
 
-  <section class="wrap" id="ai">
-    <div class="kicker">Your assistant</div>
-    <h2>Pick any AI. Your life stays with you.</h2>
-    <p class="lede" style="font-size: 18px">An assistant sits beside every page of your Little Dipper and already knows the things you’ve kept. Choose the smartest AI, the cheapest or the most private, and switch whenever you like.</p>
-    <figure class="screen" style="margin: 18px 0 0">
-      <div class="screen-bar" aria-hidden="true"><i></i><i></i><i></i></div>
-      <img src={`${base}/screens/assistant-panel.png`} width="1440" height="779" loading="lazy" alt="The assistant panel open beside Maya’s Little Dipper, listing her monthly bills and upcoming renewals." />
-      <figcaption><strong>Ask your life anything.</strong> It answers from what you’ve kept, and asks before it changes anything.</figcaption>
-    </figure>
-    <div class="actions" style="margin: 18px 0 34px"><a class="btn btn-secondary btn-lg" href={`${base}/assistant`}>See what it can do</a><a href={`${base}/assistant#two-ways`} style="align-self: center; margin-left: 8px">Two ways to use AI</a></div>
-    <div class="ai-band">
-      <div>
-        <div class="kicker">Or bring your own</div>
-        <h2>Connect the assistant you already use</h2>
-        <p class="lede" style="font-size: 18px">Invite Claude, Muse or another assistant and put it to work: filing receipts, logging a new job, adding the people you meet, keeping your dates current.</p>
-        <p class="soon">Next: acting for you out in the world, with companies and services, under the same limits and the same log.</p>
-      </div>
-      <div class="ai-controls">
-        <h3>You stay in charge</h3>
-        <ul class="limits">
-          <li><strong>You choose what it sees,</strong> category by category. ID numbers and other secrets stay hidden unless you say otherwise.</li>
-          <li><strong>You choose what it does:</strong> just answer questions, suggest changes for your OK, or make them itself.</li>
-          <li><strong>Some things stay yours alone.</strong> Changes to who you are always wait for you, and it can never export your data or give anyone else access.</li>
-          <li><strong>Every action is logged</strong> and can be undone. Change its access or disconnect it, and that applies from its very next request.</li>
-        </ul>
-      </div>
-    </div>
-
-    <div class="asks">
-      <h3>Not sure what to ask? Try these.</h3>
-      <p class="asks-sub">Say them to your assistant once it's connected to your Little Dipper.</p>
-      <div class="asks-grid">
-        {ASKS.map(([say, does]) => (
-          <figure class="ask">
-            <blockquote>{say}</blockquote>
-            <figcaption>{does}</figcaption>
+  <section id="ask">
+    <div class="wrap">
+      <div class="kicker">Ask your life anything</div>
+      <h2>Everything about you, <br />finally in one place.</h2>
+      <p class="lede">Invite the AI assistant you already use — Claude, Muse, or another —
+        and put it to work on the life you've kept. It answers from what you've stored,
+        and asks before it changes anything.</p>
+      <div class="bubbles">
+        {ASKS.map(([q, a]) => (
+          <figure class="card bubble">
+            <blockquote class="q">{q}</blockquote>
+            <figcaption class="a">{a}</figcaption>
           </figure>
         ))}
       </div>
     </div>
   </section>
 
-  <section class="wrap">
-    <div class="share-band">
-      <div class="share-intro">
-        <div class="kicker">Sharing</div>
-        <h2>Share with total control</h2>
-        <p>Connect with other Little Dippers, or send anyone a link.</p>
-        <ul class="share-points">
-          <li><strong>Exactly what you choose,</strong> and nothing else</li>
-          <li><strong>See who looked</strong> and when</li>
-          <li><strong>Take it back</strong> whenever you like</li>
-        </ul>
+  <section class="alt" id="leash">
+    <div class="wrap">
+      <div class="kicker">You stay in charge</div>
+      <h2>Your AI, on a leash <br />you hold.</h2>
+      <p class="lede">Give your assistant your whole life to work with — and decide exactly
+        what it can see, do, and reveal. Set the leash where you're comfortable. Change it anytime.</p>
+
+      <div class="dial">
+        <div class="modes">
+          <button type="button" data-mode="0">Answer</button>
+          <button type="button" data-mode="1" class="on">Suggest</button>
+          <button type="button" data-mode="2">Act</button>
+        </div>
+        <input type="range" id="leashRange" min="0" max="2" step="1" value="1" aria-label="Assistant mode" aria-valuetext="Suggest" />
+        <p class="desc" id="leashDesc" aria-live="polite"><b>Suggest.</b> It proposes changes — a receipt filed, a date updated — and waits for your OK. Nothing is saved without you.</p>
       </div>
-      <div class="screens">
-        <figure class="screen">
-          <div class="screen-bar" aria-hidden="true"><i></i><i></i><i></i></div>
-          <img src={`${base}/screens/share-ask.png`} width="900" height="340" loading="lazy" alt="Theo asks to connect and also asks for your home address. That's a box you can leave unticked, and you can change what Theo sees any time." />
-          <figcaption><strong>They ask, you decide.</strong> Theo asks for your home address too. Leave it unticked and Theo won’t get it.</figcaption>
-        </figure>
-        <figure class="screen">
-          <div class="screen-bar" aria-hidden="true"><i></i><i></i><i></i></div>
-          <img src={`${base}/screens/share-categories.png`} width="890" height="380" loading="lazy" alt="Each category of your life with Off, Current and All: share only your current address, or every address you've had, or nothing." />
-          <figcaption><strong>Category by category.</strong> Off, just what’s current, or all of it. Changes apply right away.</figcaption>
-        </figure>
+
+      <div class="points">
+        <div class="point">
+          <h3>You choose what it sees</h3>
+          <p>Category by category. ID numbers and other secrets stay hidden unless you say otherwise.</p>
+        </div>
+        <div class="point">
+          <h3>Every action is logged</h3>
+          <p>And can be undone. It can never export your data or give anyone else access.</p>
+        </div>
+        <div class="point">
+          <h3>Disconnect in one click</h3>
+          <p>Narrow its access or cut it off entirely — it applies from its very next request.</p>
+        </div>
       </div>
     </div>
   </section>
 
-  <section class="wrap" id="big-dipper">
-    <div class="band">
-      <div class="kicker">Big Dipper, your safety net</div>
-      <h2>Your own server, but never on your own</h2>
-      <p class="lede" style="font-size: 18px">Running your own server is a fair thing to worry about. Little Dipper is built to keep running even if Big Dipper went away, and Big Dipper is here to look out for it in the meantime. Here’s the plan.</p>
-      <div class="plan">
+  <section id="start">
+    <div class="wrap">
+      <div class="kicker">One click. Yours.</div>
+      <h2>Start your Little Dipper <br />in about a minute.</h2>
+      <div class="deploy-card">
+        <p class="price">We host it for you on {HOST_PARTNER}.<br /><em>Free for {TRIAL_DAYS} days</em>, then {HOSTED_MONTHLY} a month.</p>
+        <p>Press one button and we set up a server of your own and look after it.
+          No technical skills, no card to start. Sign in with a passkey — your face,
+          fingerprint, or device PIN. No password to forget.</p>
+        <a class="btn big" href={start}>Start yours — one click</a>
+        <div class="alts">
+          <a href={RAILWAY_TEMPLATE_URL}>Prefer your own cloud? <b>Railway, ~$5/month</b></a>
+          <a href="https://github.com/big-dipper/littledipper#deploy">Prefer your own computer? <b>Free, self-hosted</b></a>
+        </div>
+        <p class="move"><b>Move between them whenever you like,</b> with everything in it.
+          Backups and a recovery kit mean your Little Dipper outlives any company — including us.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="alt trust">
+    <div class="wrap">
+      <div class="kicker">Honest about it</div>
+      <h2>Built to be trusted.</h2>
+      <div class="trust-grid">
         <div>
-          <div class="when">Today</div>
-          <ul>
-            <li>Backups saved to your own computer</li>
-            <li>A recovery kit that moves you to any server</li>
-            <li>Open-source code anyone can run, so your Little Dipper outlives any company, including us</li>
-            <li>Feedback from inside your Little Dipper: connect to Big Dipper and tell us what’s wrong or what you’d like, with a picture of your screen that’s blurred unless you say otherwise</li>
-          </ul>
+          <h3>Open source, no lock-in</h3>
+          <p>Free software under the AGPL, built on open standards — REST, MCP, SQLite, passkeys.
+            Anyone can run it, so it never depends on us staying around.</p>
         </div>
         <div>
-          <div class="when">Next, with Big Dipper</div>
-          <ul>
-            <li>Health checks that warn you before something breaks</li>
-            <li>One-click upgrades</li>
-            <li>Answers and help from inside your Little Dipper</li>
-          </ul>
+          <h3>A nonprofit behind it</h3>
+          <p>Big Dipper holds the standard and the trust promise. We don't look at your data,
+            and nothing we build reads what's inside your Little Dipper.</p>
         </div>
         <div>
-          <div class="when">Later</div>
-          <ul>
-            <li>Third-party verification: prove who you are, or that you’re over 21, without handing over your documents</li>
-            <li>A way for businesses to connect to your Little Dipper, on your terms</li>
-          </ul>
+          <h3>The limits, plainly</h3>
+          <p>It's a beta — expect rough edges. Your server is your responsibility: keep your
+            recovery kit safe, because nobody, including us, can unlock it without it.
+            And what your AI reads goes to the company that runs it — which is why you
+            decide exactly what it can see.</p>
         </div>
       </div>
-      <p class="note" style="margin-top: 18px">When you run Little Dipper yourself, connecting to Big Dipper is optional.</p>
     </div>
   </section>
+</Night>
 
-  <section class="wrap" id="stack">
-    <div class="band" style="padding: 26px clamp(22px, 4vw, 40px)">
-      <div class="kicker">Built on open standards</div>
-      <h2 style="font-size: 26px">Nothing unusual, nothing locked in</h2>
-      <ul class="chips" style="margin: 14px 0 10px">
-        {['TypeScript', 'React', 'REST API with OpenAPI', 'MCP for AI assistants', 'SQLite', 'Passkeys', 'Ed25519 signatures', 'AES-256 encryption', 'Docker'].map((t) => <li>{t}</li>)}
-      </ul>
-      <p class="note" style="margin: 0">Open source under the AGPL. <a href={`${base}/docs/concepts/stack/`}>How it’s built</a> · <a href={`${base}/docs/`}>Developer docs</a></p>
-    </div>
-  </section>
+<style>
+  /* Like the November site: the night sky fills the top of the page, the dippers and Polaris to the right,
+     the words on the darker left. */
+  .home-hero { text-align: left; padding: 96px 0 70px; min-height: min(700px, 90vh); display: flex; align-items: center; }
+  .home-hero > :global(.sky) { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; }
+  .home-hero::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 90px; z-index: 1; pointer-events: none; background: linear-gradient(transparent, var(--bg)); }
+  .home-hero > .wrap { width: 100%; }
+  .hero-words { max-width: 600px; }
+  .home-hero h1 { font-size: clamp(42px, 5.4vw, 68px); line-height: 1.08; }
+  .home-hero .sub { margin: 22px 0 0; max-width: 540px; font-size: clamp(17px, 1.6vw, 19px); }
+  .cta-row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 32px; }
+  .home-hero .eyebrow { margin-bottom: 20px; }
+  .home-hero .sub { max-width: 640px; }
+  @media (max-width: 700px) { .home-hero br.wide { display: none; } }
+  /* Phones: the whole sky across the top, the words beneath it. */
+  @media (max-width: 640px) {
+    .home-hero { padding: 250px 0 70px; min-height: 0; align-items: flex-start; }
+    .home-hero > :global(.sky) { height: 340px; bottom: auto; -webkit-mask-image: linear-gradient(#000 65%, transparent); mask-image: linear-gradient(#000 65%, transparent); }
+  }
 
-  <section class="wrap" id="how">
-    <div class="kicker">How it works</div>
-    <h2>From nothing to your own Little Dipper</h2>
-    <ol class="steps" style="margin-top: 20px; max-width: 760px">
-      <li><div><h3>Start one with a button</h3><p>We set it up for you in about a minute: free for {TRIAL_DAYS} days, then {HOSTED_MONTHLY} a month. Prefer your own cloud account, or a computer at home? <a href={`${base}/hosting`}>Little Dipper runs there too.</a></p></div></li>
-      <li><div><h3>Make it yours with a passkey</h3><p>Sign in with your face, fingerprint, device PIN or a security key. No password to forget.</p></div></li>
-      <li><div><h3>Fill it as you go</h3><p>Add things yourself, or invite your AI assistant to help. Nothing has to be done all at once.</p></div></li>
-      <li><div><h3>Keep a copy at home</h3><p>Little Dipper reminds you to save backups to your own computer, and your recovery kit lets you move it to a new server at any time.</p></div></li>
-    </ol>
-  </section>
+  /* Which one is which: Little Dipper is yours, Big Dipper is the nonprofit. */
+  .names { padding: 40px 0 90px; }
+  .names-grid { display: grid; grid-template-columns: 1fr 1fr; }
+  .name { padding: 8px 48px 8px 0; }
+  .name + .name { padding: 8px 0 8px 48px; border-left: 1px solid var(--line); }
+  .name .kicker { margin-bottom: 14px; }
+  .name h2 { font-size: clamp(28px, 3.2vw, 36px); }
+  .name p { color: var(--muted); font-size: 18px; margin-top: 10px; max-width: 26em; }
+  @media (max-width: 700px) {
+    .names { padding: 24px 0 64px; }
+    .names-grid { grid-template-columns: 1fr; }
+    .name, .name + .name { padding: 0; border-left: 0; }
+    .name + .name { margin-top: 30px; padding-top: 30px; border-top: 1px solid var(--line); }
+  }
+  /* Daybreak: the problem statement as sunrise after the night-sky hero. */
+  .problem { padding: 110px 0; background: linear-gradient(#efe6d4, #f6f1e7 30%); }
+  .lines { font-family: var(--serif); font-size: clamp(26px, 4.2vw, 40px); line-height: 1.45; max-width: 820px; color: #0b1640; }
+  .lines .dim { color: #5b6487; }
+  .lines .glow { color: #7d5f17; }
 
-  <section class="wrap">
-    <div class="kicker">Honest about limits</div>
-    <h2>What to know before you start</h2>
-    <ul class="honest" style="max-width: 760px">
-      <li><strong>This is a beta</strong> for friends and family. Expect rough edges, and tell us about them: connect your Little Dipper to Big Dipper and a feedback button appears inside it.</li>
-      <li><strong>Your server, your responsibility.</strong> Keep your recovery codes and recovery kit somewhere safe. Nobody, including us, can unlock your Little Dipper without them.</li>
-      <li><strong>Whoever runs the computer can reach it.</strong> That’s true of every cloud, ours included. <a href={`${base}/protect`}>Here’s what we do about it</a>, and you can move to your own cloud account or a computer at home whenever you like.</li>
-      <li><strong>What your AI assistant reads goes to the company that runs it.</strong> That’s why you decide exactly what it can see and do, and you can narrow that or disconnect it at any moment. Soon you’ll also be able to use an open-weight model you run yourself, so nothing leaves your hands.</li>
-      <li><strong>Big Dipper doesn’t look at your data.</strong> If you host with us, your Little Dipper runs on a computer of its own, and nothing we build reads what’s inside. If you connect and send feedback, we get only what you send, shown to you first.</li>
-    </ul>
-    <div class="actions"><a class="btn btn-primary btn-lg" href={`${base}/hosting`}>Get your Little Dipper</a></div>
-  </section>
-</Base>
+  .bubbles { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 54px; }
+  @media (max-width: 720px) { .bubbles { grid-template-columns: 1fr; } }
+  .bubble { padding: 26px 28px; }
+  .bubble .q { font-family: var(--serif); font-size: 21px; line-height: 1.4; }
+  .bubble .q::before { content: '“'; color: var(--accent); }
+  .bubble .q::after { content: '”'; color: var(--accent); }
+  .bubble .a { color: var(--muted); margin-top: 12px; font-size: 15.5px; }
+
+  .dial { margin: 56px auto 0; max-width: 680px; background: var(--card); border: 1px solid var(--line); border-radius: 24px; padding: 36px 38px; text-align: center; }
+  @media (max-width: 560px) { .dial { padding: 28px 22px; } }
+  .modes { display: flex; justify-content: space-between; margin-bottom: 16px; }
+  .modes button { font: inherit; font-size: 14px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); background: none; border: 0; cursor: pointer; padding: 4px 2px; transition: color .2s; }
+  .modes button.on { color: var(--accent); font-weight: 700; }
+  .dial input[type=range] { width: 100%; appearance: none; -webkit-appearance: none; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--accent) var(--fill, 50%), var(--track) var(--fill, 50%)); outline: none; }
+  .dial input[type=range]:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
+  .dial input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); border: 4px solid var(--bg); box-shadow: 0 0 0 2px var(--accent); cursor: pointer; }
+  .dial input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 50%; background: var(--accent); border: 4px solid var(--bg); box-shadow: 0 0 0 2px var(--accent); cursor: pointer; }
+  .desc { margin-top: 24px; font-size: 17px; min-height: 56px; }
+  .desc :global(b) { color: var(--accent2); }
+
+  .deploy-card { margin-top: 54px; background: linear-gradient(160deg, var(--card-hi), var(--card-lo)); border: 1px solid var(--line); border-radius: 28px; padding: 52px; text-align: center; box-shadow: 0 30px 80px rgba(0, 0, 0, .45); }
+  @media (max-width: 640px) { .deploy-card { padding: 38px 22px; } }
+  .price { font-family: var(--serif); font-size: clamp(28px, 4.5vw, 42px); line-height: 1.25; }
+  .price em { color: var(--accent2); font-style: italic; }
+  .deploy-card > p:not(.price):not(.move) { color: var(--muted); max-width: 560px; margin: 18px auto 0; font-size: 16.5px; }
+  .deploy-card .btn { margin-top: 34px; }
+  .alts { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; margin-top: 30px; color: var(--muted); font-size: 15px; }
+  .alts a { border: 1px solid var(--line); border-radius: 999px; padding: 9px 18px; transition: border-color .15s; }
+  .alts a:hover { border-color: var(--muted); }
+  .alts b { color: var(--text); font-weight: 600; }
+  .move { margin-top: 26px; color: var(--muted); font-size: 15.5px; }
+  .move b { color: var(--accent2); }
+
+  .trust { padding-bottom: 70px; }
+  .trust-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 34px; margin-top: 50px; }
+  @media (max-width: 820px) { .trust-grid { grid-template-columns: 1fr; } }
+  .trust-grid h3 { font-family: var(--serif); font-size: 21px; font-weight: 500; margin-bottom: 10px; }
+  .trust-grid p { color: var(--muted); font-size: 15.5px; }
+</style>
+
+<script>
+  // The leash dial: drag, or click a label. Suggest is the default.
+  const DESCS = [
+    ['Answer', '<b>Answer.</b> Your assistant can look things up and answer questions. It changes nothing.'],
+    ['Suggest', '<b>Suggest.</b> It proposes changes — a receipt filed, a date updated — and waits for your OK. Nothing is saved without you.'],
+    ['Act', '<b>Act.</b> It makes the changes itself, within the limits you set. Every action is still logged, and undoable.'],
+  ];
+  const range = document.getElementById('leashRange') as HTMLInputElement;
+  const desc = document.getElementById('leashDesc')!;
+  const modes = document.querySelectorAll<HTMLButtonElement>('.modes button');
+  function setMode(v: number) {
+    range.value = String(v);
+    range.style.setProperty('--fill', `${(v / 2) * 100}%`);
+    range.setAttribute('aria-valuetext', DESCS[v][0]);
+    desc.innerHTML = DESCS[v][1];
+    modes.forEach((m) => m.classList.toggle('on', Number(m.dataset.mode) === v));
+  }
+  range.addEventListener('input', () => setMode(Number(range.value)));
+  modes.forEach((m) => m.addEventListener('click', () => setMode(Number(m.dataset.mode))));
+  setMode(1);
+</script>

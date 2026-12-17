@@ -1,16 +1,20 @@
 ---
-import Base from '../layouts/Base.astro';
-const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+import Night from '../layouts/Night.astro';
 ---
-<Base title="Finish setting up · Big Dipper" description="Continue to your new Little Dipper with the claim code this browser kept for you.">
-  <div class="narrow hero">
-    <div class="kicker">Finish setting up</div>
-    <h1 id="title" style="font-size: clamp(32px, 5vw, 44px)">Checking your Little Dipper…</h1>
-    <p id="text" class="lede" role="status"></p>
-    <p id="go-wrap" style="margin-top: 20px" hidden><a id="go" class="btn btn-primary btn-lg">Continue to my Little Dipper</a></p>
-    <p class="note" style="margin-top: 28px">Stuck? The <a href={`${base}/guide/railway`}>Railway guide</a> covers each step.</p>
+<Night title="Finish setting up · Big Dipper" description="Continue to your new Little Dipper with the claim code this browser kept for you.">
+  <div class="flow">
+    <canvas class="stars" aria-hidden="true"></canvas>
+    <div class="wrap">
+      <div class="kicker">Finish setting up</div>
+      <div class="flow-card">
+        <h2 id="title">Checking your Little Dipper…</h2>
+        <p id="text" role="status"></p>
+        <p id="go-wrap" hidden><a id="go" class="btn">Continue to my Little Dipper</a></p>
+      </div>
+      <p class="fineprint" style="margin-top: 24px">Stuck? The <a class="link" href="https://github.com/big-dipper/littledipper#deploy">setup steps in the README</a> cover each one.</p>
+    </div>
   </div>
-</Base>
+</Night>
 
 <script>
   // A Little Dipper that isn't claimed yet sends its owner here with its own address. This browser kept the

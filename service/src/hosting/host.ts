@@ -13,6 +13,9 @@ export type NewNode = {
   region?: string;
   /** Plain settings for the node. Business details (prices, trial length) never go here. */
   env?: Record<string, string>;
+  /** The node's public address if it isn't the host's own, e.g. jane.mylittledipper.org. The caller points DNS at
+   *  dnsTarget(id) and asks for its certificate (addHostname) once the node exists. */
+  hostname?: string;
 };
 
 export type HostedNode = {
@@ -37,6 +40,10 @@ export interface Host {
   status(id: string): Promise<NodeStatus>;
   /** Remove the node and its disk. Only after the owner moved out, the grace period ended, or it was never claimed. */
   destroy(id: string): Promise<void>;
+  /** Where DNS should point a name for this node, e.g. ld-3f9a1c2b.fly.dev */
+  dnsTarget(id: string): string;
+  /** Ask the host for a certificate for one more name the node answers at (after DNS points it here). */
+  addHostname(id: string, hostname: string): Promise<void>;
   /** Every node we host: just names, addresses and when they were made. */
   listNodes(): Promise<{ id: string; url: string; createdAt: string }[]>;
 }
@@ -45,14 +52,18 @@ export interface Host {
  * A node nobody claimed within the hour is removed, disk and all. It holds nothing (claiming is the first thing that
  * happens on it), and it keeps robots that create nodes but never claim them from costing more than minutes.
  */
-export async function removeUnclaimed(host: Host, maxAgeMs = 3600_000, log: (m: string) => void = () => {}) {
+export async function removeUnclaimed(host: Host, maxAgeMs = 3600_000, log: (m: string) => void = () => {}, onRemoved: (id: string) => Promise<unknown> = async () => {}) {
   for (const n of await host.listNodes()) {
     if (Date.now() - Date.parse(n.createdAt) < maxAgeMs) continue;
     try {
       const r = await fetch(`${n.url}/api/node/status`, { signal: AbortSignal.timeout(5000) });
       if (!r.ok) continue; // can't tell: leave it for the next round, never guess
       const s = (await r.json()) as { claimed?: boolean };
-      if (s.claimed === false) { await host.destroy(n.id); log(`Removed ${n.id}: not claimed within ${Math.round(maxAgeMs / 60000)} minutes`); }
+      if (s.claimed === false) {
+        await host.destroy(n.id);
+        log(`Removed ${n.id}: not claimed within ${Math.round(maxAgeMs / 60000)} minutes`);
+        await onRemoved(n.id).catch((e) => log(`Couldn't free ${n.id}'s name: ${e}`));
+      }
     } catch { /* unreachable now: try again next round */ }
   }
 }

@@ -17,15 +17,21 @@
  *                        BD_SITE_ORIGINS lists the site addresses allowed to call it from a browser.
  *                        BD_HOSTING_INVITE_ONLY=1 with BD_HOSTING_INVITES (comma-separated codes) requires an invite
  *                        (?invite=); off by default. BD_HOSTING_MAX_PER_DAY caps new nodes overall (default 25).
+ *                        BD_HOSTING_MAX_NODES caps how many hosted nodes exist at once (default 20): our running cost.
+ *                        When full, people can leave an email (POST /hosting/waitlist), filed in Linear with
+ *                        LINEAR_LABEL_WAITLIST, or written to ./waitlist-outbox without Linear.
+ *                        BD_NODE_DOMAIN (e.g. mylittledipper.org) with CLOUDFLARE_API_TOKEN gives new nodes a short
+ *                        address picked on the start page (jane.mylittledipper.org). See hosting/names.ts.
  *   PORT                 default 4500
  */
 import Fastify from 'fastify';
 import { identityFromSecret } from './kit/protocol.js';
 import { createService, fastifyAdapter } from './kit/service.js';
 import { folderSink, parseFeedback } from './feedback.js';
-import { linearFromEnv, linearSink } from './linear.js';
+import { fileIssue, linearFromEnv, linearSink } from './linear.js';
 import { flyFromEnv } from './hosting/fly.js';
 import { removeUnclaimed, waitUntilAnswering } from './hosting/host.js';
+import { cleanShortName, namesFromEnv } from './hosting/names.js';
 
 const VERSION = '0.1.0';
 const env = process.env;
@@ -80,12 +86,36 @@ if (host) {
   // A daily cap on new nodes overall, so a robot that finds the page can't run up the bill.
   const maxPerDay = Number(env.BD_HOSTING_MAX_PER_DAY || 25);
   let made: number[] = [];
+  const names = namesFromEnv();
+  // How many hosted nodes may exist at once, counted from the host itself (so a restart can't reset it).
+  const maxNodes = Number(env.BD_HOSTING_MAX_NODES || 20);
   // Every ten minutes, remove nodes nobody claimed within the hour.
-  setInterval(() => { removeUnclaimed(host, 3600_000, (m) => app.log.info(m)).catch((e) => app.log.warn({ err: String(e) }, 'unclaimed cleanup failed')); }, 10 * 60_000).unref();
+  setInterval(() => { removeUnclaimed(host, 3600_000, (m) => app.log.info(m), async (id) => names?.releaseFor(host.dnsTarget(id))).catch((e) => app.log.warn({ err: String(e) }, 'unclaimed cleanup failed')); }, 10 * 60_000).unref();
   const siteOrigins = (env.BD_SITE_ORIGINS || 'https://bigdipper.onrender.com').split(',').map((s) => s.trim());
+  // Short addresses: is jane.mylittledipper.org free? The start page asks as the person types.
+  app.get('/hosting/name', async (req, reply) => {
+    const origin = String(req.headers.origin || '');
+    if (siteOrigins.includes(origin)) reply.header('access-control-allow-origin', origin).header('vary', 'origin');
+    if (!names) return { enabled: false };
+    const raw = String((req.query as { name?: string }).name || '');
+    if (!raw) return { enabled: true, zone: names.zone };
+    const c = cleanShortName(raw);
+    if (!c.ok) return { enabled: true, zone: names.zone, available: false, message: c.message };
+    const taken = await names.taken(c.name);
+    return { enabled: true, zone: names.zone, available: !taken, address: `${c.name}.${names.zone}`, message: taken ? 'Someone has that one. Try another.' : null };
+  });
   app.post('/hosting/start', async (req, reply) => {
     const origin = String(req.headers.origin || '');
     if (siteOrigins.includes(origin)) reply.header('access-control-allow-origin', origin).header('vary', 'origin');
+    // A short address, if they picked one. Checked before anything is created.
+    let shortName: string | null = null;
+    const asked = String((req.query as { name?: string }).name || '').trim();
+    if (names && asked) {
+      const c = cleanShortName(asked);
+      if (!c.ok) return reply.code(400).send({ error: 'bad_name', message: c.message });
+      if (await names.taken(c.name)) return reply.code(409).send({ error: 'name_taken', message: 'Someone has that one. Try another.' });
+      shortName = c.name;
+    }
     // While we open up slowly, a node needs an invite code (?invite=, so the browser sends no preflight).
     const invite = String((req.query as { invite?: string }).invite || '').trim();
     if (invites.length && !invites.includes(invite)) return reply.code(403).send({ error: 'invite_needed', message: 'We’re opening up slowly. Ask the person who told you about Little Dipper for an invite link.' });
@@ -94,16 +124,80 @@ if (host) {
       app.log.warn({ maxPerDay }, 'daily cap on new hosted nodes reached');
       return reply.code(429).send({ error: 'busy_today', message: 'We’ve set up all the new Little Dippers we can today. Please try again tomorrow.' });
     }
+    // Every spot costs us money every month: when they're all taken, offer the waitlist instead.
+    if ((await host.listNodes()).length >= maxNodes) {
+      app.log.warn({ maxNodes }, 'all hosting spots taken');
+      return reply.code(503).send({ error: 'full', message: 'All our beta spots are taken right now. Leave your email and we’ll write when one opens.' });
+    }
     // A brake on someone creating nodes in a loop. Stateless, so it resets when the service restarts.
     const now = Date.now();
     const times = (recent.get(req.ip) || []).filter((t) => now - t < 86400_000);
     if (times.length >= perIpPerDay) return reply.code(429).send({ error: 'too_many', message: 'That’s a lot of new Little Dippers from one place today. Try again tomorrow, or write to us.' });
     recent.set(req.ip, [...times, now]);
     made.push(Date.now());
-    const node = await host.createNode({ image, env: { LD_HOSTED_BY: 'bigdipper', LD_BIG_DIPPER_URL: address } });
-    await waitUntilAnswering(node.url);
+    const hostname = shortName && names ? `${shortName}.${names.zone}` : undefined;
+    const node = await host.createNode({ image, hostname, env: { LD_HOSTED_BY: 'bigdipper', LD_BIG_DIPPER_URL: address } });
+    if (shortName && names && hostname) {
+      try {
+        await names.point(shortName, node.id, host.dnsTarget(node.id));
+        // Ask for the certificate only once public DNS shows the new name: asked too early, the host's first check
+        // fails and it waits minutes before trying again.
+        const td = Date.now();
+        await names.waitForDns(hostname, 60_000);
+        app.log.info({ node: node.id, dnsMs: Date.now() - td }, 'short address in public DNS');
+        await host.addHostname(node.id, hostname);
+      } catch (e) {
+        // Never leave half a node, or a name pointing nowhere.
+        await host.destroy(node.id).catch(() => {});
+        await names.releaseFor(host.dnsTarget(node.id)).catch(() => {});
+        app.log.warn({ err: String(e) }, 'short address failed');
+        return reply.code(409).send({ error: 'name_failed', message: 'We couldn’t set up that address just now. Try again, or pick another name.' });
+      }
+    }
+    // First the node itself (on the host's own address), then its short address, which also needs DNS and a
+    // certificate. Timed, so we can see where any wait comes from.
+    const t0 = Date.now();
+    await waitUntilAnswering(`https://${host.dnsTarget(node.id)}`, 180_000);
+    const nodeMs = Date.now() - t0;
+    if (hostname) await waitUntilAnswering(node.url, 600_000);
+    app.log.info({ node: node.id, nodeMs, addressMs: hostname ? Date.now() - t0 - nodeMs : 0 }, 'hosted node answering');
     app.log.info({ node: node.id, region: node.region }, 'hosted node created');
     return { url: node.url, claimUrl: node.claimUrl };
+  });
+}
+// The waitlist for hosting spots. The email comes in the body (never the address bar), as text/plain so the
+// browser sends no preflight. Used only to tell them a spot is open.
+{
+  const waitIps = new Map<string, number[]>();
+  const waitLabel = (env.LINEAR_LABEL_WAITLIST || '').trim();
+  app.options('/hosting/waitlist', async (req, reply) => {
+    const origin = String(req.headers.origin || '');
+    if (siteOriginsAll.includes(origin)) reply.header('access-control-allow-origin', origin).header('access-control-allow-headers', 'content-type').header('vary', 'origin');
+    return reply.code(204).send();
+  });
+  app.post('/hosting/waitlist', async (req, reply) => {
+    const origin = String(req.headers.origin || '');
+    if (siteOriginsAll.includes(origin)) reply.header('access-control-allow-origin', origin).header('vary', 'origin');
+    let email = '';
+    try { const b = req.body; email = String((typeof b === 'string' ? JSON.parse(b) : (b as { email?: string })).email || '').trim(); } catch { /* checked below */ }
+    if (email.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return reply.code(400).send({ error: 'bad_email', message: 'That doesn’t look like an email address.' });
+    const now = Date.now();
+    const times = (waitIps.get(req.ip) || []).filter((t) => now - t < 86400_000);
+    if (times.length >= 5) return reply.code(429).send({ error: 'too_many', message: 'We have your email already. We’ll write when a spot opens.' });
+    waitIps.set(req.ip, [...times, now]);
+    const when = new Date().toISOString();
+    if (linear) {
+      await fileIssue(linear, `Waitlist: ${email}`,
+        `Asked for a Big Dipper Hosting spot on ${when}, when all spots were taken.\n\nEmail them when a spot opens (raise BD_HOSTING_MAX_NODES first), then mark this Done. Use the email for nothing else, and delete it once they have a spot or say no.`,
+        waitLabel ? [waitLabel] : []);
+    } else {
+      const { mkdir, appendFile } = await import('node:fs/promises');
+      const dir = env.WAITLIST_OUTBOX || './waitlist-outbox';
+      await mkdir(dir, { recursive: true });
+      await appendFile(`${dir}/waitlist.txt`, `${when}\t${email}\n`);
+    }
+    app.log.info('waitlist signup filed');
+    return { ok: true };
   });
 }
 app.get('/', async () => ({ service: 'Big Dipper', id: identity.id, version: VERSION, capabilities: service.descriptor().capabilities }));

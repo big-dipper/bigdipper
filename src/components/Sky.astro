@@ -5,6 +5,13 @@
  * sparkle, the mark people know for AI: your Little Dipper holds your North Star, for the AI era.
  * Drawn, not photographed; every star comes from a fixed seed, so the sky is the same on every visit.
  */
+interface Props {
+  /** Darken the left side for words set on the left (the old home page). Off for centered words. */
+  fade?: boolean;
+  /** Which part of the sky to keep when the box is a different shape: 'right' keeps both dippers in view. */
+  align?: 'right' | 'center';
+}
+const { fade = true, align = 'right' } = Astro.props;
 type P = [number, number];
 const bigDipper: P[] = [[820, 575], [902, 512], [978, 482], [1052, 466], [1046, 574], [1150, 604], [1172, 478]];
 const merak = bigDipper[5], dubhe = bigDipper[6];
@@ -39,7 +46,7 @@ const band = Array.from({ length: 1700 }, () => {
 const sparkle = (cx: number, cy: number, r: number, w = 0.16) =>
   `M${cx} ${cy - r} Q${cx + w * r} ${cy - w * r} ${cx + r} ${cy} Q${cx + w * r} ${cy + w * r} ${cx} ${cy + r} Q${cx - w * r} ${cy + w * r} ${cx - r} ${cy} Q${cx - w * r} ${cy - w * r} ${cx} ${cy - r}Z`;
 ---
-<svg class="sky" viewBox="0 0 1600 720" preserveAspectRatio="xMaxYMid slice" role="img"
+<svg class="sky" viewBox="0 0 1600 720" preserveAspectRatio={align === 'right' ? 'xMaxYMid slice' : 'xMidYMid slice'} role="img"
   aria-label="A night sky full of stars, with the Milky Way, the Big Dipper and the Little Dipper. Polaris, the North Star, shines at the tip of the Little Dipper's handle.">
   <defs>
     <filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="28" /></filter>
@@ -47,7 +54,7 @@ const sparkle = (cx: number, cy: number, r: number, w = 0.16) =>
     <radialGradient id="polaris-glow"><stop offset="0" stop-color="#fff4dc" stop-opacity="0.9" /><stop offset="0.3" stop-color="#ffe2a8" stop-opacity="0.35" /><stop offset="1" stop-color="#ffd27a" stop-opacity="0" /></radialGradient>
     <radialGradient id="sparkle-fill"><stop offset="0" stop-color="#ffffff" /><stop offset="0.5" stop-color="#fff4dc" /><stop offset="1" stop-color="#ffe2a8" stop-opacity="0.6" /></radialGradient>
     <radialGradient id="star-glow"><stop offset="0" stop-color="#ffffff" stop-opacity="0.4" /><stop offset="1" stop-color="#ffffff" stop-opacity="0" /></radialGradient>
-    <linearGradient id="fade-left" x1="0" x2="1"><stop offset="0" stop-color="#0d1119" stop-opacity="0.7" /><stop offset="0.45" stop-color="#0d1119" stop-opacity="0.12" /><stop offset="1" stop-color="#0d1119" stop-opacity="0" /></linearGradient>
+    <linearGradient id="fade-left" x1="0" x2="1"><stop offset="0" style="stop-color: var(--sky-fade, #0d1119)" stop-opacity="0.7" /><stop offset="0.45" style="stop-color: var(--sky-fade, #0d1119)" stop-opacity="0.12" /><stop offset="1" style="stop-color: var(--sky-fade, #0d1119)" stop-opacity="0" /></linearGradient>
   </defs>
 
   <!-- The Milky Way: a wide blue haze, a brighter warm core, and a dark lane of dust through it. -->
@@ -62,7 +69,7 @@ const sparkle = (cx: number, cy: number, r: number, w = 0.16) =>
   <g>{field.map((s) => <circle cx={s.x.toFixed(1)} cy={s.y.toFixed(1)} r={s.r.toFixed(2)} fill={s.c} opacity={s.o.toFixed(2)} class={s.tw ? 'tw' : undefined} style={s.tw ? `animation-delay:${s.d}s` : undefined} />)}</g>
 
   <!-- Readability: the words sit on the darker left. -->
-  <rect width="1600" height="720" fill="url(#fade-left)" />
+  {fade && <rect width="1600" height="720" fill="url(#fade-left)" />}
 
   <!-- The two dippers: no lines, just a little more light than the stars around them. -->
   {bigDipper.map(([x, y], i) => <g class="dipper" style={`animation-delay:${i * 0.5}s`}><circle cx={x} cy={y} r={size(bigMag[i]) * 3} fill="url(#star-glow)" /><circle cx={x} cy={y} r={size(bigMag[i])} fill="#f4f6ff" /></g>)}

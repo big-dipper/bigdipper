@@ -1,38 +1,199 @@
 ---
-import Base from '../../layouts/Base.astro';
-import Paths from '../../components/Paths.astro';
-import { BACKUP_PARTNER, HOSTED_MONTHLY, HOST_PARTNER, RAILWAY_MONTHLY, TRIAL_DAYS } from '../../lib/config';
+/** The Hosting page (approved copy, Dec 14–15 2026). One-click hosting on Fly.io leads; Railway and self-hosting sit beside it. */
+import Night from '../../layouts/Night.astro';
+import { HOSTED_MONTHLY, HOST_PARTNER, RAILWAY_TEMPLATE_URL, TRIAL_DAYS } from '../../lib/config';
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const start = `${base}/start`;
 ---
-<Base title="Where your Little Dipper lives" description="Three ways to have a Little Dipper: we host it for you, your own cloud account, or your own computer. What each one takes and costs.">
-  <div class="wrap hero" style="padding-bottom: 6px">
-    <div class="kicker">Where your Little Dipper lives</div>
-    <h1 style="font-size: clamp(36px, 5vw, 52px)">Three ways to have your own Little Dipper.</h1>
-    <p class="lede">It’s the same Little Dipper wherever it runs. The difference is who looks after the computer it runs on: us, a hosting company you choose, or you.</p>
-  </div>
-
-  <section class="wrap">
-    <Paths />
-  </section>
-
-  <section class="wrap">
-    <h2>Side by side</h2>
-    <div style="overflow-x: auto">
-      <table class="compare">
-        <thead>
-          <tr><th></th><th>We host it for you</th><th>Your own cloud account</th><th>Your own computer</th></tr>
-        </thead>
-        <tbody>
-          <tr><th>Who runs the computer</th><td>We do, on {HOST_PARTNER}</td><td>A hosting company you sign up with (Railway today)</td><td>You do</td></tr>
-          <tr><th>Who you pay</th><td>Us: {HOSTED_MONTHLY} a month after a {TRIAL_DAYS}-day free trial</td><td>The hosting company: {RAILWAY_MONTHLY} a month on Railway</td><td>Nobody, beyond your hardware and electricity</td></tr>
-          <tr><th>Updates</th><td>We install them for you</td><td>Railway installs small updates; bigger ones take one click</td><td>You install them</td></tr>
-          <tr><th>Backups</th><td>Nightly, plus copies you save to your own computer. Coming: a copy kept with a second company, {BACKUP_PARTNER}</td><td>Nightly on your server, plus copies on your own computer</td><td>Nightly on your computer; keeping a copy somewhere else is up to you</td></tr>
-          <tr><th>If something breaks</th><td>Tell us from inside your Little Dipper and we fix it</td><td>You restart it from Railway’s dashboard; we help if you ask</td><td>You fix it</td></tr>
-          <tr><th>Who could reach the computer</th><td>Us and {HOST_PARTNER}, under rules we publish. <a href={`${base}/protect`}>How we protect your data</a></td><td>Railway, under its own rules</td><td>Only people with access to your computer</td></tr>
-          <tr><th>Leaving</th><td colspan="3">The same everywhere: a backup and your recovery kit bring your Little Dipper back on any of the three, with everything in it. (A one-click move is coming.)</td></tr>
-        </tbody>
-      </table>
+<Night
+  title="Hosting — Big Dipper"
+  description={`Where your Little Dipper lives is up to you: we host it for you on ${HOST_PARTNER} (free for ${TRIAL_DAYS} days, then ${HOSTED_MONTHLY} a month), your own cloud account, or your own computer.`}
+  sticky="Where it lives is up to you."
+>
+  <header class="hero">
+    <canvas class="stars" aria-hidden="true"></canvas>
+    <div class="wrap">
+      <div class="eyebrow">Hosting</div>
+      <h1>Where it lives<br />is <em>up to you.</em></h1>
+      <p class="sub">Little Dipper runs on a computer of its own that answers only to you —
+        no ads, no one in the middle. <b>Choose how much you want to look after yourself.</b></p>
     </div>
-    <p class="note" style="margin-top: 14px">Not sure? Start with us hosting it. It’s free for {TRIAL_DAYS} days, and you can move it to your own cloud account or your own computer later without losing anything.</p>
+  </header>
+
+  <section style="padding-top: 30px">
+    <div class="wrap">
+      <div class="opts">
+        <div class="opt lead">
+          <span class="tag">Easiest · One click</span>
+          <h3>We host it for you</h3>
+          <p class="desc">Press one button. We set up your Little Dipper on {HOST_PARTNER}
+            and look after it for you. No technical skills needed.</p>
+          <dl>
+            <div class="row"><dt>Setup</dt><dd>About a minute</dd></div>
+            <div class="row"><dt>Effort</dt><dd>None — we run it</dd></div>
+            <div class="row"><dt>Cost</dt><dd><em>Free for {TRIAL_DAYS} days</em>, then {HOSTED_MONTHLY}/month</dd></div>
+            <div class="row"><dt>Card to start</dt><dd>Not needed</dd></div>
+          </dl>
+          <div class="spacer"></div>
+          <a class="btn" href={start}>Start yours — one click</a>
+          <a class="more" href={`${base}/hosting/managed`}>What we look after</a>
+        </div>
+
+        <div class="opt">
+          <span class="tag">Your own cloud</span>
+          <h3>Run it in your account</h3>
+          <p class="desc">Your Little Dipper, in your own account with a hosting company.
+            Railway sets it up from our template; you pay them directly.</p>
+          <dl>
+            <div class="row"><dt>Setup</dt><dd>About ten minutes</dd></div>
+            <div class="row"><dt>Effort</dt><dd>Some setup</dd></div>
+            <div class="row"><dt>Cost</dt><dd>About $5/month, paid to Railway</dd></div>
+          </dl>
+          <div class="spacer"></div>
+          <a class="btn ghost" href={RAILWAY_TEMPLATE_URL}>Deploy on Railway</a>
+          <a class="more" href="https://github.com/big-dipper/littledipper#deploy">Other clouds: Render, Docker</a>
+        </div>
+
+        <div class="opt">
+          <span class="tag">Your own computer</span>
+          <h3>Run it at home</h3>
+          <p class="desc">On a computer you own, at home or anywhere.
+            For people who like doing it themselves.</p>
+          <dl>
+            <div class="row"><dt>Setup</dt><dd>An hour or more</dd></div>
+            <div class="row"><dt>Effort</dt><dd>Technical</dd></div>
+            <div class="row"><dt>Cost</dt><dd>Free, on hardware you own</dd></div>
+          </dl>
+          <div class="spacer"></div>
+          <a class="btn ghost" href="https://github.com/big-dipper/littledipper#deploy">Self-hosting docs</a>
+        </div>
+      </div>
+      <p class="move"><b>Move between them whenever you like,</b> with everything in it.
+        Start with one click today; take it home later. It's yours either way.</p>
+    </div>
   </section>
-</Base>
+
+  <section class="alt">
+    <div class="wrap">
+      <div class="kicker">How it starts</div>
+      <h2>From nothing to yours, <br />in four steps.</h2>
+      <ol class="step-grid">
+        <li class="card step">
+          <div class="num">1</div>
+          <h3>Start one with a button</h3>
+          <p>We set it up for you in about a minute — free for {TRIAL_DAYS} days, then {HOSTED_MONTHLY} a month.
+            Prefer your own cloud or a computer at home? It runs there too.</p>
+        </li>
+        <li class="card step">
+          <div class="num">2</div>
+          <h3>Make it yours with a passkey</h3>
+          <p>Sign in with your face, fingerprint, device PIN or a security key.
+            No password to forget — and no password for anyone to steal.</p>
+        </li>
+        <li class="card step">
+          <div class="num">3</div>
+          <h3>Fill it as you go</h3>
+          <p>Add things yourself, or invite your AI assistant to help —
+            filing receipts, logging a job, keeping dates current.
+            Nothing has to be done all at once.</p>
+        </li>
+        <li class="card step">
+          <div class="num">4</div>
+          <h3>Keep a copy at home</h3>
+          <p>Little Dipper reminds you to save backups to your own computer,
+            and your recovery kit lets you move to a new server at any time.</p>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="kicker">Your safety net</div>
+      <h2>Your own server, <br />but never on your own.</h2>
+      <p class="lede">Running your own server is a fair thing to worry about.
+        Little Dipper is built to keep running even if Big Dipper went away —
+        and Big Dipper is here to look out for it in the meantime.</p>
+      <div class="points">
+        <div class="point">
+          <h3>Backups &amp; a recovery kit</h3>
+          <p>Backups saved to your own computer, and a recovery kit that moves
+            you to any server. Your life is never trapped in one place.</p>
+        </div>
+        <div class="point">
+          <h3>Open source, nothing locked in</h3>
+          <p>Free software under the AGPL, built on open standards anyone can run —
+            so your Little Dipper outlives any company, including us.</p>
+        </div>
+        <div class="point">
+          <h3>Looked after, over time</h3>
+          <p><span class="soon">Coming:</span> health checks that warn you before
+            something breaks, one-click upgrades, and help from inside your
+            Little Dipper — with a screenshot that's blurred unless you say otherwise.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="alt">
+    <div class="wrap">
+      <div class="kicker">Honest about limits</div>
+      <h2>What to know <br />before you start.</h2>
+      <ul class="honest-list">
+        <li><b>This is a beta.</b> Expect rough edges, and tell us about them —
+          connect your Little Dipper to Big Dipper and a feedback button appears inside it.</li>
+        <li><b>Your server, your responsibility.</b> Keep your recovery codes and recovery kit
+          somewhere safe. Nobody, including us, can unlock your Little Dipper without them.</li>
+        <li><b>Whoever runs the computer can reach it.</b> That's true of every cloud, ours included.
+          It's why you can move to your own cloud account or a computer at home whenever you like.</li>
+        <li><b>What your AI reads goes to the company that runs it.</b> That's why you decide
+          exactly what it can see and do — and can narrow that, or disconnect it, at any moment.</li>
+        <li><b>Big Dipper doesn't look at your data.</b> If you host with us, your Little Dipper
+          runs on a computer of its own, and nothing we build reads what's inside.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="cta">
+    <div class="wrap">
+      <h2>One click. <br /><em>Yours.</em></h2>
+      <a class="btn big" href={start}>Start yours — one click, free for {TRIAL_DAYS} days</a>
+      <p class="fineprint">{HOSTED_MONTHLY}/month after the trial · No card to start · Open source · Move or cancel anytime</p>
+    </div>
+  </section>
+</Night>
+
+<style>
+  .opts { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 18px; margin-top: 56px; align-items: stretch; }
+  @media (max-width: 900px) { .opts { grid-template-columns: 1fr; } }
+  .opt { background: var(--card); border: 1px solid var(--line); border-radius: 24px; padding: 34px 30px; display: flex; flex-direction: column; }
+  .opt.lead { background: linear-gradient(160deg, var(--lead-hi), var(--card-lo)); border-color: var(--line-strong); box-shadow: 0 30px 80px rgba(0, 0, 0, .45); }
+  .tag { font-size: 11.5px; letter-spacing: .18em; text-transform: uppercase; color: var(--accent); }
+  .opt h3 { font-family: var(--serif); font-size: 27px; font-weight: 500; margin: 12px 0 10px; line-height: 1.25; }
+  .opt.lead h3 { font-size: 31px; }
+  .desc { color: var(--muted); font-size: 15.5px; }
+  .opt dl { margin: 24px 0 28px; }
+  .row { display: flex; justify-content: space-between; gap: 18px; padding: 11px 0; border-bottom: 1px dashed var(--dash); }
+  .row:last-child { border-bottom: none; }
+  .row dt { color: var(--muted); font-size: 14.5px; }
+  .row dd { font-size: 15px; text-align: right; font-weight: 600; }
+  .row dd em { color: var(--accent2); font-style: normal; }
+  .spacer { flex: 1; }
+  .more { margin-top: 14px; text-align: center; color: var(--muted); font-size: 14.5px; text-decoration: underline; text-underline-offset: 3px; }
+  .more:hover { color: var(--text); }
+  .move { margin-top: 34px; text-align: center; color: var(--muted); font-size: 16.5px; }
+  .move b { color: var(--accent2); }
+
+  .step-grid { list-style: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; margin-top: 54px; }
+  @media (max-width: 900px) { .step-grid { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 540px) { .step-grid { grid-template-columns: 1fr; } }
+  .num { font-family: var(--serif); font-size: 34px; color: var(--accent); line-height: 1; }
+  .step h3 { font-size: 17.5px; margin: 16px 0 8px; }
+  .step p { color: var(--muted); font-size: 15px; }
+
+  .honest-list { max-width: 760px; margin-top: 44px; list-style: none; }
+  .honest-list li { padding: 20px 0; border-bottom: 1px dashed var(--dash); color: var(--muted); font-size: 16.5px; }
+  .honest-list li:last-child { border-bottom: none; }
+  .honest-list b { color: var(--text); }
+  .cta .fineprint { margin-top: 18px; }
+</style>

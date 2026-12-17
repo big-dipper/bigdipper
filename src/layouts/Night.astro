@@ -1,0 +1,123 @@
+---
+/**
+ * The night-sky layout (Dec 2026 redesign): the landing, Data model and Hosting pages.
+ * Nav, footer and the sticky "Start yours" bar that slides in after the hero.
+ * Older pages (the deploy flow, guides, docs) still use Base.astro.
+ */
+import '../styles/night.css';
+import { DEMO_URL, TRIAL_DAYS } from '../lib/config';
+
+interface Props {
+  title: string;
+  description: string;
+  /** The line on the left of the sticky bar. Leave it out for no bar (the setup pages). */
+  sticky?: string;
+  /** Extra links shown first in the nav, e.g. the landing page's anchors. Defaults to the subpage links. */
+  links?: [string, string][];
+}
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const here = Astro.url.pathname.replace(/\/$/, '') || '/';
+const GITHUB = 'https://github.com/big-dipper/littledipper';
+const { title, description, sticky, links } = Astro.props;
+const navLinks: [string, string][] = [
+  ...(links ?? [
+    ['Data model', `${base}/data`],
+    ['Hosting', `${base}/hosting`],
+    ['Try the demo', DEMO_URL],
+  ]),
+  ['Docs', `${base}/docs/`],
+  ['Source code', GITHUB],
+];
+const start = `${base}/start`;
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#0a1120" />
+    <link rel="icon" href={`${base}/favicon.svg`} type="image/svg+xml" />
+  </head>
+  <body>
+    <nav class="sitenav" aria-label="Main">
+      <div class="wrap">
+        <a class="wordmark" href={`${base}/`}>Big Dipper</a>
+        <div class="navlinks">
+          {navLinks.map(([label, href]) => <a href={href} aria-current={here === href ? 'page' : undefined}>{label}</a>)}
+          <a class="btn small" href={start}>Start yours</a>
+        </div>
+      </div>
+    </nav>
+
+    <main>
+      <slot />
+    </main>
+
+    <footer class="sitefoot">
+      <div class="wrap">
+        <span>Big Dipper, a nonprofit in the making · the home of Little Dipper</span>
+        <div class="flinks">
+          <a href={`${base}/data`}>Data model</a>
+          <a href={`${base}/hosting`}>Hosting</a>
+          <a href={`${base}/docs/concepts/stack/`}>How it's built</a>
+          <a href={`${base}/docs/`}>Developer docs</a>
+          <a href={GITHUB}>GitHub</a>
+          <a href={DEMO_URL}>Try the demo</a>
+        </div>
+      </div>
+    </footer>
+
+    {sticky && <div class="sticky" id="sticky" aria-hidden="true">
+      <div class="wrap">
+        <span class="msg">{sticky}</span>
+        <a class="btn small" href={start} tabindex="-1">Start yours — free for {TRIAL_DAYS} days</a>
+      </div>
+    </div>}
+
+    <script>
+      // Starfields: every <canvas class="stars"> on the page. Drawn once, redrawn when the width changes.
+      const fields = [...document.querySelectorAll<HTMLCanvasElement>('canvas.stars')];
+      function draw() {
+        // The flecks of colour take the page's accent.
+        const probe = document.createElement('i');
+        probe.style.color = getComputedStyle(document.documentElement).getPropertyValue('--accent');
+        document.body.append(probe);
+        const [ar, ag, ab] = (getComputedStyle(probe).color.match(/\d+/g) || ['245', '180', '84']).map(Number);
+        probe.remove();
+        for (const c of fields) {
+          const ctx = c.getContext('2d');
+          if (!ctx) continue;
+          const dpr = Math.min(devicePixelRatio || 1, 2);
+          c.width = c.offsetWidth * dpr; c.height = c.offsetHeight * dpr;
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          const n = Math.round(150 * Math.min(1, c.offsetWidth / 1100) + 40);
+          for (let i = 0; i < n; i++) {
+            const x = Math.random() * c.offsetWidth, y = Math.random() * c.offsetHeight;
+            const r = Math.random() * 1.4 + 0.3, a = Math.random() * 0.75 + 0.15;
+            ctx.beginPath(); ctx.arc(x, y, r, 0, 7);
+            ctx.fillStyle = Math.random() < 0.12 ? `rgba(${ar},${ag},${ab},${a})` : `rgba(238,241,248,${a})`;
+            ctx.fill();
+          }
+        }
+      }
+      let lastW = innerWidth;
+      draw();
+      addEventListener('resize', () => { if (innerWidth !== lastW) { lastW = innerWidth; draw(); } });
+
+      // The sticky bar, once the hero has scrolled past.
+      const sticky = document.getElementById('sticky');
+      const link = sticky?.querySelector('a');
+      const onScroll = () => {
+        if (!sticky || !link) return;
+        const show = scrollY > innerHeight * 0.85;
+        sticky.classList.toggle('show', show);
+        sticky.setAttribute('aria-hidden', String(!show));
+        link.tabIndex = show ? 0 : -1;
+      };
+      addEventListener('scroll', onScroll, { passive: true });
+      onScroll();
+    </script>
+  </body>
+</html>

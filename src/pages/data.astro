@@ -1,0 +1,308 @@
+---
+/** The Data model page (approved copy, Dec 14–15 2026). The domain tags follow Little Dipper's catalog (34 kinds in 0.4.11). */
+import Night from '../layouts/Night.astro';
+import { HOSTED_MONTHLY, TRIAL_DAYS } from '../lib/config';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+/** "See the data model": the generated categories reference in the docs, until the spec has its own address. */
+const SPEC_URL = `${base}/docs/reference/categories/`;
+
+const DOMAINS: { title: string; enables: string; tags: string[] }[] = [
+  { title: 'Who you are', enables: 'The facts every form asks for, answered once.', tags: ['Names', 'Birth', 'IDs', 'Citizenship & residency', 'Contact methods'] },
+  { title: 'Where you’ve lived & worked', enables: 'Your history, ready for applications and résumés.', tags: ['Residences', 'Employment', 'Education', 'Licenses & certifications', 'Travel'] },
+  { title: 'Your health', enables: 'What a new doctor, or a worried night, needs to know.', tags: ['Health basics', 'Conditions', 'Medications & supplements', 'Allergies', 'Immunizations', 'Treatments', 'Measurements & lab results'] },
+  { title: 'Your money', enables: 'The full picture — what’s coming in, going out, and owed.', tags: ['Financial accounts', 'Income', 'Transactions', 'Receipts', 'Subscriptions & services', 'Tax returns'] },
+  { title: 'What you own', enables: 'Titles, policies, and the dates attached to them.', tags: ['Real estate', 'Vehicles', 'Valuables', 'Insurance'] },
+  { title: 'People & pets', enables: 'The people in your life, remembered properly.', tags: ['Relationships', 'Pets', 'Memberships & loyalty'] },
+  { title: 'Calendar & tasks', enables: 'What’s coming up — including the dates your data already holds.', tags: ['Events', 'Tasks', 'Renewals', 'Expiries', 'Birthdays'] },
+  { title: 'Documents & notes', enables: 'The paper trail, filed from photos and email — plus your own words.', tags: ['Legal documents', 'Scans & certificates', 'Contracts', 'Notes'] },
+];
+
+/** The sharing panel: [domain, what's in it, on by default]. */
+const TOGGLES: [string, string, boolean][] = [
+  ['Who you are', 'IDs & passports stay hidden', false],
+  ['Your health', 'Conditions, medications, lab results', false],
+  ['Your money', 'Accounts, income, transactions, receipts', false],
+  ['Where you’ve lived & worked', 'Residences, employment, education', true],
+  ['What you own', 'Real estate, vehicles, insurance', true],
+  ['Documents & notes', 'Legal documents, scans, notes', true],
+  ['People & pets', 'Relationships, pets, memberships', true],
+  ['Calendar & tasks', 'Events, tasks, renewals, expiries', true],
+];
+---
+<Night
+  title="Data model — Big Dipper"
+  description="34 types of data covering your entire data footprint. The standard is public. Your life isn't — it leaves your server only when you choose to share it."
+  sticky="The standard is public. Your life isn't."
+>
+  <header class="hero">
+    <canvas class="stars" aria-hidden="true"></canvas>
+    <div class="wrap">
+      <div class="eyebrow">Data model</div>
+      <h1>Your data.<br /><em>Our definition.</em></h1>
+      <p class="sub" style="max-width: 680px">Big Dipper maintains the definitions — the shared standard that lets any AI
+        or business understand your Little Dipper without a custom integration.
+        <b>The standard is public. Your life isn't</b> — it leaves your server only
+        when you choose to share it, with exactly who you choose.</p>
+    </div>
+  </header>
+
+  <section class="alt">
+    <div class="wrap">
+      <div class="kicker">What's inside</div>
+      <h2>34 types of data covering <br />your entire data footprint.</h2>
+      <p class="lede">Big Dipper defines the data and sets the standard, so it scales without sacrificing digital sovereignty. <a class="link" href={SPEC_URL}>See the data model</a>.</p>
+      <div class="cat-grid">
+        {DOMAINS.map((d) => (
+          <div class="card cat">
+            <h3>{d.title}</h3>
+            <p class="enables">{d.enables}</p>
+            <ul class="tags">{d.tags.map((t) => <li>{t}</li>)}</ul>
+          </div>
+        ))}
+      </div>
+      <p class="note">Every record in every domain carries <b>where it came from</b> —
+        and the definitions keep growing with the standard.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap center">
+      <div class="kicker">Sharing</div>
+      <h2>You decide, domain <br />by domain.</h2>
+      <p class="lede">This is the actual control panel.
+        Flip a domain off and your assistant can't see it — from its very next request.
+        Try it:</p>
+      <div class="panel">
+        {TOGGLES.map(([name, note, on]) => (
+          <label class="trow">
+            <span class="tname">{name}<span class="tnote">{note}</span></span>
+            <span class="switch"><input type="checkbox" role="switch" checked={on} aria-label={`Let your assistant see ${name.toLowerCase()}`} /><span class="track"></span></span>
+          </label>
+        ))}
+      </div>
+      <p class="panel-note">And whatever it can see, it still asks before it changes anything —
+        every action logged, every change undoable. It can never export your data
+        or give anyone else access.</p>
+    </div>
+  </section>
+
+  <section class="alt">
+    <div class="wrap">
+      <div class="kicker">Sharing with people</div>
+      <h2>Send a copy, <br />not your life.</h2>
+      <p class="lede">Sometimes someone just needs the thing — a lease, an insurance card,
+        proof of citizenship. Send exactly that, and nothing around it.</p>
+      <div class="doors">
+        <div class="card door">
+          <span class="for">What they get</span>
+          <h3>A snapshot, not a window</h3>
+          <p>Pick the entries or categories to send. They get them as they are today —
+            changes you make later don't reach them, and your notes stay private.</p>
+        </div>
+        <div class="card door">
+          <span class="for">How they get it</span>
+          <h3>Link, file, or email</h3>
+          <p>An expiring link — you set how long it works — a file to attach,
+            or straight in the email. From the link, they can save a PDF,
+            JSON, or text file.</p>
+        </div>
+        <div class="card door">
+          <span class="for">Your control</span>
+          <h3>See it opened. Turn it off.</h3>
+          <p>You'll see when a link is opened, and you can switch it off at any time.
+            Documents work the same way: share any scan or PDF with someone
+            not on Little Dipper, on a link that expires when you say.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="kicker">How it connects</div>
+      <h2>Three doors in. <br />You hold the keys.</h2>
+      <p class="lede">Your data isn't locked inside an app. It answers through open
+        interfaces — and every door is scoped by the same controls above.</p>
+      <div class="doors">
+        <div class="card door">
+          <span class="for">For your AI</span>
+          <h3>MCP</h3>
+          <p>Invite an assistant and it can read, propose, and act — at the level you set.
+            Claude, Muse, or whatever comes next: the shared definitions mean
+            it's fluent in your life on day one.</p>
+        </div>
+        <div class="card door">
+          <span class="for">For software</span>
+          <h3>REST + OpenAPI</h3>
+          <p>Any app or service can connect the same way, under the same permission model.
+            Build on your own life — or let a business ask your node
+            instead of asking you to fill in another form.</p>
+        </div>
+        <div class="card door">
+          <span class="for">For paper</span>
+          <h3>Documents</h3>
+          <p>Photograph a receipt, upload a scan, file a statement. Documents attach
+            to the records they belong to, with their text read and searchable —
+            the paper trail becomes data.</p>
+        </div>
+      </div>
+      <p class="note">Underneath it all: <b>one database, on your server</b> —
+        yours to back up, move, or take with you.</p>
+    </div>
+  </section>
+
+  <section class="alt">
+    <div class="wrap">
+      <div class="kicker">Security</div>
+      <h2>Built like it matters, <br />because it does.</h2>
+      <p class="lede">This is the most sensitive database you'll ever own.
+        So the security isn't a feature list — it's the architecture.</p>
+      <div class="story">
+        <div class="beat">
+          <h3>No <em>honeypot.</em></h3>
+          <p>Your Little Dipper runs on <b>a server of its own</b> — not a row in a giant
+            shared database of everyone's lives. There's no central vault worth attacking,
+            and no company whose breach becomes your breach. Big Dipper doesn't look at
+            your data, and nothing we build reads what's inside.</p>
+        </div>
+        <div class="beat">
+          <h3>No <em>passwords.</em></h3>
+          <div>
+            <p>You sign in with a <b>passkey</b> — your face, fingerprint, device PIN or a
+              security key. There's no password to forget, reuse, phish, or leak in
+              someone else's breach.</p>
+            <ul class="chips"><li>Passkeys</li><li>AES-256 encryption</li><li>Ed25519 signatures</li></ul>
+          </div>
+        </div>
+        <div class="beat">
+          <h3>Least privilege, <em>by default.</em></h3>
+          <p>Your assistant sees only the domains you open, and secrets like ID numbers
+            stay hidden unless you say otherwise. It can <b>answer, suggest, or act</b> —
+            you set the level. Every action is <b>logged and undoable</b>, changes to who
+            you are always wait for you, and it can <b>never export your data or grant
+            anyone access</b>. Disconnect it, and that applies from its very next request.</p>
+        </div>
+        <div class="beat">
+          <h3>Auditable, <em>not just promised.</em></h3>
+          <div>
+            <p>Little Dipper is <b>open source under the AGPL</b>, built on open standards —
+              anyone can read the code that holds their life. Backups and a recovery kit
+              mean you can leave any host, including us, with everything.
+              And the honest limits stay on the page: whoever runs the computer can reach
+              it, and what your AI reads goes to the company that runs it — which is
+              exactly why you control what it sees.</p>
+            <ul class="chips"><li>Open source · AGPL</li><li>REST + OpenAPI</li><li>MCP</li><li>SQLite</li><li>Docker</li></ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="kicker">Why a shared definition</div>
+      <h2>One standard, <br />so everything can talk to you.</h2>
+      <div class="points">
+        <div class="point">
+          <h3>Any AI, instantly fluent</h3>
+          <p>Claude, Muse, or whatever comes next — because the definitions are shared,
+            a new assistant understands your life on day one. Switch whenever you like;
+            your life stays with you.</p>
+        </div>
+        <div class="point">
+          <h3>Businesses come to you</h3>
+          <p>Instead of you filling in the same forms on a hundred sites, companies
+            connect to your Little Dipper and ask — with your permission, for exactly
+            what they need and nothing more.</p>
+        </div>
+        <div class="point">
+          <h3>Open, and held by a nonprofit</h3>
+          <p>The definitions are an open standard, maintained by Big Dipper.
+            No company owns the shape of your life — and the standard outlives any
+            single product, including ours.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="alt">
+    <div class="wrap">
+      <div class="kicker">Coming next</div>
+      <h2>Sharing, on your terms.</h2>
+      <div class="next-grid">
+        <div class="card door">
+          <span class="for">On the roadmap</span>
+          <h3>Prove it, don't hand it over</h3>
+          <p>Show that you're over 21, or that you are who you say you are,
+            without handing over the document itself. Third-party verification,
+            built on the same definitions.</p>
+        </div>
+        <div class="card door">
+          <span class="for">On the roadmap</span>
+          <h3>Businesses at your door</h3>
+          <p>A way for companies and services to connect to your Little Dipper
+            and act for you out in the world — under the same limits,
+            and the same log, as your assistant.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="cta">
+    <div class="wrap">
+      <h2>Your data. Your server. <br /><em>Your call.</em></h2>
+      <a class="btn big" href={`${base}/start`}>Start yours — one click, free for {TRIAL_DAYS} days</a>
+      <p class="fineprint">{HOSTED_MONTHLY}/month after the trial · No card to start · Open source · Move or cancel anytime</p>
+    </div>
+  </section>
+</Night>
+
+<style>
+  .center { text-align: center; }
+  .center .lede { margin-left: auto; margin-right: auto; }
+  .note { margin-top: 36px; text-align: center; color: var(--muted); font-size: 16px; }
+  .note b { color: var(--accent2); }
+
+  .cat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 54px; }
+  @media (max-width: 760px) { .cat-grid { grid-template-columns: 1fr; } }
+  .cat h3 { font-family: var(--serif); font-size: 24px; font-weight: 500; }
+  .enables { color: var(--muted); margin-top: 8px; font-size: 15.5px; }
+  .tags { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+  .tags li { font-size: 13.5px; border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; background: var(--chip); }
+
+  .panel { margin: 56px auto 0; max-width: 680px; background: var(--card); border: 1px solid var(--line); border-radius: 24px; padding: 14px 30px; box-shadow: 0 30px 80px rgba(0, 0, 0, .4); text-align: left; }
+  @media (max-width: 560px) { .panel { padding: 8px 20px; } }
+  .trow { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 17px 0; border-bottom: 1px dashed var(--dash); cursor: pointer; }
+  .trow:last-child { border-bottom: none; }
+  .tname { font-size: 16.5px; }
+  .tnote { display: block; color: var(--muted); font-size: 13.5px; margin-top: 2px; }
+  .switch { position: relative; width: 54px; height: 30px; flex: none; }
+  .switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+  .track { position: absolute; inset: 0; border-radius: 999px; background: var(--track); transition: background .2s; pointer-events: none; }
+  .track::after { content: ''; position: absolute; top: 4px; left: 4px; width: 22px; height: 22px; border-radius: 50%; background: var(--knob); transition: transform .2s, background .2s; }
+  .switch input:checked + .track { background: var(--accent); }
+  .switch input:checked + .track::after { transform: translateX(24px); background: var(--on-accent); }
+  .switch input:focus-visible + .track { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 40%, transparent); }
+  .panel-note { max-width: 680px; margin: 22px auto 0; color: var(--muted); font-size: 15px; }
+
+  .doors { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 54px; }
+  @media (max-width: 860px) { .doors { grid-template-columns: 1fr; } }
+  .for { font-size: 11.5px; letter-spacing: .18em; text-transform: uppercase; color: var(--accent); }
+  .door h3 { font-family: var(--serif); font-size: 25px; font-weight: 500; margin: 12px 0 10px; line-height: 1.25; }
+  .door p { color: var(--muted); font-size: 15.5px; }
+  .next-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 50px; }
+  @media (max-width: 760px) { .next-grid { grid-template-columns: 1fr; } }
+  .next-grid h3 { font-size: 23px; }
+
+  .story { max-width: 800px; margin-top: 54px; }
+  .beat { display: grid; grid-template-columns: 220px 1fr; gap: 34px; padding: 34px 0; border-bottom: 1px dashed var(--dash); }
+  .beat:last-child { border-bottom: none; }
+  @media (max-width: 720px) { .beat { grid-template-columns: 1fr; gap: 10px; } }
+  .beat h3 { font-family: var(--serif); font-size: 24px; font-weight: 500; line-height: 1.3; }
+  .beat p { color: var(--muted); font-size: 16.5px; }
+  .beat p b { color: var(--text); }
+  .chips { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+  .chips li { font-size: 12.5px; letter-spacing: .06em; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; }
+
+  .cta .fineprint { margin-top: 18px; }
+</style>

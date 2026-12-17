@@ -103,3 +103,14 @@ export function linearSink(cfg: LinearConfig): Sink {
     },
   };
 }
+
+/** A plain issue (no screenshot), e.g. someone asking for a hosting spot. Lands in Triage like feedback. */
+export async function fileIssue(cfg: LinearConfig, title: string, description: string, extraLabels: string[] = []) {
+  const stateId = await triageState(cfg);
+  const labelIds = [...cfg.labels.all, ...extraLabels].filter(Boolean);
+  const d = await gql<{ issueCreate: { success: boolean; issue: { identifier: string } | null } }>(cfg,
+    `mutation($input: IssueCreateInput!) { issueCreate(input: $input) { success issue { identifier } } }`,
+    { input: { teamId: cfg.teamId, title, description, labelIds, ...(stateId ? { stateId } : {}) } });
+  if (!d.issueCreate.success || !d.issueCreate.issue) throw new Error('Linear created no issue');
+  return d.issueCreate.issue.identifier;
+}
