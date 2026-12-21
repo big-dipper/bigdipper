@@ -32,6 +32,9 @@ import { fileIssue, linearFromEnv, linearSink } from './linear.js';
 import { flyFromEnv } from './hosting/fly.js';
 import { removeUnclaimed, waitUntilAnswering } from './hosting/host.js';
 import { cleanShortName, namesFromEnv } from './hosting/names.js';
+import { backupStoreFromEnv, MAX_BACKUP_BYTES } from './backups.js';
+import { ProtocolError } from './kit/protocol.js';
+import type { Caller } from './kit/service.js';
 
 const VERSION = '0.1.0';
 const env = process.env;
@@ -42,6 +45,25 @@ const identity = identityFromSecret(env.BD_IDENTITY_SECRET);
 
 const linear = linearFromEnv();
 const sink = linear ? linearSink(linear) : folderSink(env.FEEDBACK_OUTBOX || './feedback-outbox');
+
+// Sealed copies of hosted nodes at a second company (see backups.ts). Only for nodes we host, a few a day each.
+const backups = backupStoreFromEnv();
+const uploadsToday = new Map<string, { day: string; n: number }>();
+let hostedCache: { ids: Set<string>; at: number } | null = null;
+async function hostedHere(caller: Caller) {
+  if (env.BD_BACKUPS_ANY_NODE === '1') return true; // local development only
+  const h = new URL(caller.address).hostname.toLowerCase();
+  const zone = (env.BD_NODE_DOMAIN || '').trim().toLowerCase();
+  if (zone && h.endsWith(`.${zone}`)) return true; // only our nodes get names in our zone
+  if (!h.endsWith('.fly.dev') || !host) return false; // anyone can make a fly.dev app: check it's one of ours
+  if (!hostedCache || Date.now() - hostedCache.at > 5 * 60_000) hostedCache = { ids: new Set((await host.listNodes()).map((n) => n.id)), at: Date.now() };
+  return hostedCache.ids.has(h.split('.')[0]);
+}
+async function backupCaller(caller: Caller) {
+  if (!backups) throw new ProtocolError(503, 'backups_off', 'Sealed copies aren’t switched on at Big Dipper yet.');
+  if (!(await hostedHere(caller))) throw new ProtocolError(403, 'not_hosted', 'Sealed copies are for Little Dippers that Big Dipper hosts.');
+  return backups;
+}
 
 const app = Fastify({ logger: { level: env.LOG_LEVEL || 'info' }, trustProxy: true, bodyLimit: 8 * 1024 * 1024 });
 
@@ -59,6 +81,25 @@ const service = createService({
           .catch((e) => app.log.warn({ err: String(e) }, 'could not send the thank-you message'));
       }, 1500);
       return { reference };
+    },
+    async 'backup.upload'({ caller, data }) {
+      const store = await backupCaller(caller);
+      const size = Number(data.size);
+      if (!Number.isFinite(size) || size <= 0 || size > MAX_BACKUP_BYTES) throw new ProtocolError(400, 'too_large', 'That backup is bigger than one copy can be.');
+      const day = new Date().toISOString().slice(0, 10);
+      const u = uploadsToday.get(caller.id);
+      const n = u?.day === day ? u.n + 1 : 1;
+      if (n > 6) throw new ProtocolError(429, 'too_many', 'Enough copies for today. The next one goes with tonight’s backup.');
+      uploadsToday.set(caller.id, { day, n });
+      const { key, url } = store.uploadUrl(caller.id, String(data.backupId || 'backup'), String(data.at || ''));
+      app.log.info({ from: caller.id, key, size }, 'backup upload link');
+      return { url, key };
+    },
+    async 'backup.delete'({ caller }) {
+      const store = await backupCaller(caller);
+      const deleted = await store.deleteAll(caller.id);
+      app.log.info({ from: caller.id, deleted }, 'backups deleted at the owner’s request');
+      return { deleted };
     },
   },
 });

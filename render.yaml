@@ -65,5 +65,14 @@ services:
         value: mylittledipper.org
       - key: CLOUDFLARE_API_TOKEN
         sync: false
+      # Sealed copies of hosted nodes (service/src/backups.ts): an R2 bucket and a key that reaches only that bucket.
+      - key: R2_ENDPOINT
+        sync: false
+      - key: R2_BUCKET
+        value: ld-backups
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
       - key: BD_HOSTING_IMAGE
         value: ghcr.io/big-dipper/littledipper:0.4.8

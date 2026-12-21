@@ -16,4 +16,4 @@ export const HOSTED_MONTHLY = '$10';
 export const TRIAL_DAYS = 30;
 /** The companies behind our hosting. Names only until we have permission to show their logos. */
 export const HOST_PARTNER = 'Fly.io';
-export const BACKUP_PARTNER = 'DigitalOcean';
+export const BACKUP_PARTNER = 'Cloudflare';
