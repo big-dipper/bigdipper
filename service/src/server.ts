@@ -34,6 +34,7 @@ import { removeUnclaimed, waitUntilAnswering } from './hosting/host.js';
 import { cleanShortName, namesFromEnv } from './hosting/names.js';
 import { backupStoreFromEnv, MAX_BACKUP_BYTES } from './backups.js';
 import { billingFromEnv } from './billing.js';
+import { payRoutes } from './pay.js';
 import { Resolver } from 'node:dns/promises';
 import { ProtocolError } from './kit/protocol.js';
 import type { Caller } from './kit/service.js';
@@ -132,7 +133,7 @@ const service = createService({
     },
     async 'billing.checkout'({ caller, data }) {
       const b = await billingCaller(caller);
-      return await b.billing.checkout(caller.id, caller.address, b.createdAt, returnTo(caller, data.returnUrl)).catch(stripeErr);
+      return await b.billing.checkout(caller.id, caller.address, b.createdAt, returnTo(caller, data.returnUrl), data.embedded === true).catch(stripeErr);
     },
     async 'billing.confirm'({ caller, data }) {
       const b = await billingCaller(caller);
@@ -152,6 +153,7 @@ const service = createService({
 });
 
 fastifyAdapter(app, service);
+payRoutes(app);
 
 // Big Dipper Hosting: "Get my Little Dipper" creates a node and sends the person straight to its claim page.
 // No Big Dipper account: their node is their account. Off unless FLY_API_TOKEN and FLY_ORG are set.

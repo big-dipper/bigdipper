@@ -22,7 +22,7 @@ export function billingFromEnv(env = process.env) {
   const key = (env.STRIPE_SECRET_KEY || '').trim();
   const price = (env.STRIPE_PRICE_ID || '').trim();
   if (!key || !price) return null;
-  return createBilling({ key, price, trialDays: Number(env.BD_TRIAL_DAYS || 30), billingFrom: env.BD_BILLING_FROM || '2026-12-22', priceLabel: env.BD_PRICE_LABEL || '$10 a month' });
+  return createBilling({ payUrl: `${(env.BD_PAY_URL || 'https://pay.thebigdipper.org').replace(/\/+$/, '')}/pay`, key, price, trialDays: Number(env.BD_TRIAL_DAYS || 30), billingFrom: env.BD_BILLING_FROM || '2026-12-22', priceLabel: env.BD_PRICE_LABEL || '$10 a month' });
 }
 
 /** Stripe's form encoding, nested keys included (metadata[nodeId]=…). */
@@ -35,7 +35,7 @@ function form(o: Record<string, unknown>, prefix = '', out = new URLSearchParams
   return out;
 }
 
-export function createBilling(o: { key: string; price: string; trialDays: number; billingFrom: string; priceLabel: string }) {
+export function createBilling(o: { payUrl: string; key: string; price: string; trialDays: number; billingFrom: string; priceLabel: string }) {
   async function stripe<T>(method: 'GET' | 'POST', path: string, body?: Record<string, unknown>): Promise<T> {
     const r = await fetch(`${API}${path}`, {
       method, headers: { authorization: `Bearer ${o.key}`, 'stripe-version': VERSION, ...(body ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) },
@@ -86,18 +86,26 @@ export function createBilling(o: { key: string; price: string; trialDays: number
       return { ...describe(await subFor(nodeId, subscriptionId), trialEndFor(createdAt)), price: o.priceLabel };
     },
     /** A Stripe Checkout page for this node. A card added during the trial is first charged when the trial ends. */
-    async checkout(nodeId: string, nodeAddress: string, createdAt: string | null, returnUrl: string) {
+    async checkout(nodeId: string, nodeAddress: string, createdAt: string | null, returnUrl: string, embedded = false) {
       const existing = await subFor(nodeId);
       if (existing && ['trialing', 'active', 'past_due'].includes(existing.status)) throw Object.assign(new Error('This Little Dipper already has a card on file.'), { code: 'already_subscribed' });
       const trialEnd = trialEndFor(createdAt);
       // Stripe wants a trial to end at least 2 days out; closer than that, the first charge is simply today.
       const trial = trialEnd.getTime() - Date.now() > 2.1 * 86400_000 ? Math.floor(trialEnd.getTime() / 1000) : undefined;
       const sep = returnUrl.includes('?') ? '&' : '?';
-      const s = await stripe<{ id: string; url: string }>('POST', '/checkout/sessions', {
+      const common = {
         mode: 'subscription', managed_payments: { enabled: true }, client_reference_id: nodeId,
         line_items: { 0: { price: o.price, quantity: 1 } },
         subscription_data: { trial_end: trial, metadata: { nodeId, nodeAddress } },
         metadata: { nodeId },
+      };
+      if (embedded) {
+        // Shown in the pay window inside the node; it says "done" itself, so Stripe never redirects.
+        const s = await stripe<{ client_secret: string }>('POST', '/checkout/sessions', { ...common, ui_mode: 'embedded', redirect_on_completion: 'never' });
+        return { clientSecret: s.client_secret, payUrl: o.payUrl };
+      }
+      const s = await stripe<{ id: string; url: string }>('POST', '/checkout/sessions', {
+        ...common,
         success_url: `${returnUrl}${sep}billing=done&session={CHECKOUT_SESSION_ID}`,
         cancel_url: `${returnUrl}${sep}billing=cancelled`,
       });
