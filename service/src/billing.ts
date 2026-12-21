@@ -1,0 +1,122 @@
+/**
+ * Billing for hosted Little Dippers: $10 a month after a free trial, through Stripe (Managed Payments: Stripe, as
+ * Link, is the seller and handles tax everywhere). No Big Dipper account: the node is the account, and it asks over
+ * signed calls for its status, a checkout link or a billing link. Card details only ever go to Stripe's own pages.
+ *
+ * Stateless, like the rest of the service: Stripe is the record. A subscription carries the node's ID in its
+ * metadata, and the node keeps the subscription ID it was given after checkout (not a secret: every lookup checks
+ * the subscription belongs to the node asking).
+ *
+ * Settings: STRIPE_SECRET_KEY, STRIPE_PRICE_ID. BD_TRIAL_DAYS (default 30). BD_BILLING_FROM (a date): nodes made
+ * before billing existed count their trial from then.
+ */
+const API = 'https://api.stripe.com/v1';
+const VERSION = '2025-03-31.basil';
+
+type Sub = {
+  id: string; status: string; customer: string; trial_end: number | null; cancel_at_period_end: boolean; cancel_at: number | null;
+  metadata: Record<string, string>; items: { data: { current_period_end?: number }[] };
+};
+
+export function billingFromEnv(env = process.env) {
+  const key = (env.STRIPE_SECRET_KEY || '').trim();
+  const price = (env.STRIPE_PRICE_ID || '').trim();
+  if (!key || !price) return null;
+  return createBilling({ key, price, trialDays: Number(env.BD_TRIAL_DAYS || 30), billingFrom: env.BD_BILLING_FROM || '2026-12-22', priceLabel: env.BD_PRICE_LABEL || '$10 a month' });
+}
+
+/** Stripe's form encoding, nested keys included (metadata[nodeId]=…). */
+function form(o: Record<string, unknown>, prefix = '', out = new URLSearchParams()) {
+  for (const [k, v] of Object.entries(o)) {
+    if (v === undefined || v === null) continue;
+    const key = prefix ? `${prefix}[${k}]` : k;
+    if (typeof v === 'object') form(v as Record<string, unknown>, key, out); else out.append(key, String(v));
+  }
+  return out;
+}
+
+export function createBilling(o: { key: string; price: string; trialDays: number; billingFrom: string; priceLabel: string }) {
+  async function stripe<T>(method: 'GET' | 'POST', path: string, body?: Record<string, unknown>): Promise<T> {
+    const r = await fetch(`${API}${path}`, {
+      method, headers: { authorization: `Bearer ${o.key}`, 'stripe-version': VERSION, ...(body ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) },
+      body: body ? form(body) : undefined, signal: AbortSignal.timeout(20_000),
+    });
+    const j = (await r.json()) as T & { error?: { message?: string } };
+    if (!r.ok) throw new Error(`Stripe ${path.split('?')[0]}: ${j.error?.message || r.status}`);
+    return j;
+  }
+
+  /** When a node's free trial ends: trialDays after it was made, or after billing began if it's older than that. */
+  function trialEndFor(createdAt: string | null) {
+    const start = Math.max(Date.parse(createdAt || '') || Date.now(), Date.parse(o.billingFrom) || 0);
+    return new Date(start + o.trialDays * 86400_000);
+  }
+
+  async function subFor(nodeId: string, subscriptionId?: string): Promise<Sub | null> {
+    if (subscriptionId && /^sub_[A-Za-z0-9]+$/.test(subscriptionId)) {
+      const s = await stripe<Sub>('GET', `/subscriptions/${subscriptionId}`).catch(() => null);
+      if (s && s.metadata?.nodeId === nodeId) return s;
+    }
+    // No ID (or a wrong one): search by the node's ID. Search can lag a minute behind a brand-new subscription.
+    const q = encodeURIComponent(`metadata['nodeId']:'${nodeId.replace(/[^A-Za-z0-9_]/g, '')}'`);
+    const found = await stripe<{ data: Sub[] }>('GET', `/subscriptions/search?query=${q}&limit=10`);
+    const live = found.data.filter((s) => s.status !== 'canceled' && s.status !== 'incomplete_expired');
+    return live[0] ?? found.data[0] ?? null;
+  }
+
+  /** The plan as the owner sees it. */
+  function describe(s: Sub | null, trialEnd: Date) {
+    const periodEnd = s?.items?.data?.[0]?.current_period_end;
+    const iso = (t?: number | null) => (t ? new Date(t * 1000).toISOString() : null);
+    if (!s || s.status === 'canceled' || s.status === 'incomplete_expired' || s.status === 'incomplete') {
+      const left = trialEnd.getTime() - Date.now();
+      return { state: left > 0 ? 'trial' : 'needs_card', trialEnd: trialEnd.toISOString(), card: false, subscriptionId: s?.status === 'canceled' ? null : s?.id ?? null, ended: s?.status === 'canceled' };
+    }
+    return {
+      state: s.status === 'trialing' ? 'trial' : s.status === 'active' ? 'active' : s.status === 'past_due' || s.status === 'unpaid' ? 'past_due' : s.status,
+      trialEnd: iso(s.trial_end), card: true, subscriptionId: s.id,
+      nextCharge: s.cancel_at_period_end || s.cancel_at ? null : iso(s.trial_end && s.status === 'trialing' ? s.trial_end : periodEnd),
+      endsAt: s.cancel_at_period_end || s.cancel_at ? iso(s.cancel_at ?? periodEnd) : null,
+    };
+  }
+
+  return {
+    trialEndFor,
+    async status(nodeId: string, createdAt: string | null, subscriptionId?: string) {
+      return { ...describe(await subFor(nodeId, subscriptionId), trialEndFor(createdAt)), price: o.priceLabel };
+    },
+    /** A Stripe Checkout page for this node. A card added during the trial is first charged when the trial ends. */
+    async checkout(nodeId: string, nodeAddress: string, createdAt: string | null, returnUrl: string) {
+      const existing = await subFor(nodeId);
+      if (existing && ['trialing', 'active', 'past_due'].includes(existing.status)) throw Object.assign(new Error('This Little Dipper already has a card on file.'), { code: 'already_subscribed' });
+      const trialEnd = trialEndFor(createdAt);
+      // Stripe wants a trial to end at least 2 days out; closer than that, the first charge is simply today.
+      const trial = trialEnd.getTime() - Date.now() > 2.1 * 86400_000 ? Math.floor(trialEnd.getTime() / 1000) : undefined;
+      const sep = returnUrl.includes('?') ? '&' : '?';
+      const s = await stripe<{ id: string; url: string }>('POST', '/checkout/sessions', {
+        mode: 'subscription', managed_payments: { enabled: true }, client_reference_id: nodeId,
+        line_items: { 0: { price: o.price, quantity: 1 } },
+        subscription_data: { trial_end: trial, metadata: { nodeId, nodeAddress } },
+        metadata: { nodeId },
+        success_url: `${returnUrl}${sep}billing=done&session={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${returnUrl}${sep}billing=cancelled`,
+      });
+      return { url: s.url };
+    },
+    /** After checkout: which subscription it made (only if that checkout was this node's). */
+    async confirm(nodeId: string, sessionId: string) {
+      if (!/^cs_[A-Za-z0-9_]+$/.test(sessionId)) return { subscriptionId: null };
+      const s = await stripe<{ client_reference_id: string | null; subscription: string | null; status: string }>('GET', `/checkout/sessions/${sessionId}`);
+      return { subscriptionId: s.client_reference_id === nodeId && s.status === 'complete' ? s.subscription : null };
+    },
+    /** Stripe's own page to change the card, see invoices or cancel. */
+    async portal(nodeId: string, subscriptionId: string | undefined, returnUrl: string) {
+      const s = await subFor(nodeId, subscriptionId);
+      if (!s) throw Object.assign(new Error('There’s no card on file for this Little Dipper yet.'), { code: 'no_subscription' });
+      const p = await stripe<{ url: string }>('POST', '/billing_portal/sessions', { customer: s.customer, return_url: returnUrl });
+      return { url: p.url };
+    },
+  };
+}
+
+export type Billing = ReturnType<typeof createBilling>;

@@ -33,6 +33,8 @@ import { flyFromEnv } from './hosting/fly.js';
 import { removeUnclaimed, waitUntilAnswering } from './hosting/host.js';
 import { cleanShortName, namesFromEnv } from './hosting/names.js';
 import { backupStoreFromEnv, MAX_BACKUP_BYTES } from './backups.js';
+import { billingFromEnv } from './billing.js';
+import { Resolver } from 'node:dns/promises';
 import { ProtocolError } from './kit/protocol.js';
 import type { Caller } from './kit/service.js';
 
@@ -49,21 +51,50 @@ const sink = linear ? linearSink(linear) : folderSink(env.FEEDBACK_OUTBOX || './
 // Sealed copies of hosted nodes at a second company (see backups.ts). Only for nodes we host, a few a day each.
 const backups = backupStoreFromEnv();
 const uploadsToday = new Map<string, { day: string; n: number }>();
-let hostedCache: { ids: Set<string>; at: number } | null = null;
-async function hostedHere(caller: Caller) {
-  if (env.BD_BACKUPS_ANY_NODE === '1') return true; // local development only
-  const h = new URL(caller.address).hostname.toLowerCase();
+let hostedCache: { nodes: Map<string, string>; at: number } | null = null;
+/** The hosted node behind a caller's address (its Fly app and when it was made), or null if we don't host it. */
+async function hostedApp(caller: Caller): Promise<{ id: string; createdAt: string | null } | null> {
+  if (env.BD_BACKUPS_ANY_NODE === '1') return { id: 'dev', createdAt: null }; // local development only
+  if (!host) return null;
+  let h = new URL(caller.address).hostname.toLowerCase();
   const zone = (env.BD_NODE_DOMAIN || '').trim().toLowerCase();
-  if (zone && h.endsWith(`.${zone}`)) return true; // only our nodes get names in our zone
-  if (!h.endsWith('.fly.dev') || !host) return false; // anyone can make a fly.dev app: check it's one of ours
-  if (!hostedCache || Date.now() - hostedCache.at > 5 * 60_000) hostedCache = { ids: new Set((await host.listNodes()).map((n) => n.id)), at: Date.now() };
-  return hostedCache.ids.has(h.split('.')[0]);
+  if (zone && h.endsWith(`.${zone}`)) {
+    // A short name: it points at the node's own host address.
+    const r = new Resolver({ timeout: 3000, tries: 2 }); r.setServers(['1.1.1.1', '8.8.8.8']);
+    h = (await r.resolveCname(h).catch(() => []))[0]?.toLowerCase() || '';
+  }
+  if (!h.endsWith('.fly.dev')) return null; // anyone can make a fly.dev app: check it's one of ours
+  if (!hostedCache || Date.now() - hostedCache.at > 5 * 60_000) hostedCache = { nodes: new Map((await host.listNodes()).map((n) => [n.id, n.createdAt])), at: Date.now() };
+  const id = h.split('.')[0];
+  return hostedCache.nodes.has(id) ? { id, createdAt: hostedCache.nodes.get(id) ?? null } : null;
 }
+const hostedHere = async (caller: Caller) => !!(await hostedApp(caller));
 async function backupCaller(caller: Caller) {
   if (!backups) throw new ProtocolError(503, 'backups_off', 'Sealed copies aren’t switched on at Big Dipper yet.');
   if (!(await hostedHere(caller))) throw new ProtocolError(403, 'not_hosted', 'Sealed copies are for Little Dippers that Big Dipper hosts.');
   return backups;
 }
+
+// Billing for hosted nodes (see billing.ts): the node asks for its status, a checkout link or a billing link.
+const billing = billingFromEnv();
+async function billingCaller(caller: Caller) {
+  if (!billing) throw new ProtocolError(503, 'billing_off', 'Billing isn’t switched on at Big Dipper yet.');
+  const app_ = await hostedApp(caller);
+  if (!app_) throw new ProtocolError(403, 'not_hosted', 'Billing is for Little Dippers that Big Dipper hosts.');
+  return { billing, createdAt: app_.createdAt };
+}
+/** Stripe sends people back here afterwards: only ever to the calling node's own address. */
+function returnTo(caller: Caller, raw: unknown) {
+  const u = String(raw || '');
+  if (!u.startsWith(`${caller.address}/`)) throw new ProtocolError(400, 'bad_return', 'The return address must be on your own Little Dipper.');
+  return u;
+}
+const stripeErr = (e: unknown) => {
+  const x = e as Error & { code?: string };
+  if (x.code) throw new ProtocolError(409, x.code, x.message);
+  app.log.warn({ err: String(e) }, 'billing call failed');
+  throw new ProtocolError(502, 'billing_unavailable', 'Billing couldn’t be reached just now. Try again in a minute.');
+};
 
 const app = Fastify({ logger: { level: env.LOG_LEVEL || 'info' }, trustProxy: true, bodyLimit: 8 * 1024 * 1024 });
 
@@ -94,6 +125,22 @@ const service = createService({
       const { key, url } = store.uploadUrl(caller.id, String(data.backupId || 'backup'), String(data.at || ''));
       app.log.info({ from: caller.id, key, size }, 'backup upload link');
       return { url, key };
+    },
+    async 'billing.status'({ caller, data }) {
+      const b = await billingCaller(caller);
+      return await b.billing.status(caller.id, b.createdAt, String(data.subscriptionId || '') || undefined).catch(stripeErr);
+    },
+    async 'billing.checkout'({ caller, data }) {
+      const b = await billingCaller(caller);
+      return await b.billing.checkout(caller.id, caller.address, b.createdAt, returnTo(caller, data.returnUrl)).catch(stripeErr);
+    },
+    async 'billing.confirm'({ caller, data }) {
+      const b = await billingCaller(caller);
+      return await b.billing.confirm(caller.id, String(data.sessionId || '')).catch(stripeErr);
+    },
+    async 'billing.portal'({ caller, data }) {
+      const b = await billingCaller(caller);
+      return await b.billing.portal(caller.id, String(data.subscriptionId || '') || undefined, returnTo(caller, data.returnUrl)).catch(stripeErr);
     },
     async 'backup.delete'({ caller }) {
       const store = await backupCaller(caller);
