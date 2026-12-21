@@ -75,4 +75,4 @@ services:
       - key: R2_SECRET_ACCESS_KEY
         sync: false
       - key: BD_HOSTING_IMAGE
-        value: ghcr.io/big-dipper/littledipper:0.4.8
+        value: ghcr.io/big-dipper/littledipper:0.4.12
