@@ -1,0 +1,24 @@
+---
+/** Refund policy for Big Dipper Hosting (linked from Stripe Checkout). */
+import Base from '../layouts/Base.astro';
+import { CONTACT_EMAIL, HOSTED_MONTHLY, LEGAL_UPDATED, TRIAL_DAYS } from '../lib/config';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+<Base title="Refunds · Big Dipper" description="Cancelling and refunds for Big Dipper Hosting.">
+  <div class="narrow hero" style="padding-bottom: 0">
+    <div class="kicker">Refunds</div>
+    <h1 style="font-size: clamp(34px, 5vw, 48px)">Try it first. Leave any time.</h1>
+    <p class="note">Last updated {LEGAL_UPDATED}. Part of our <a href={`${base}/terms`}>terms</a>.</p>
+  </div>
+
+  <div class="narrow prose">
+    <ul>
+      <li><strong>The first {TRIAL_DAYS} days are free,</strong> with no card, so you can decide before you ever pay.</li>
+      <li><strong>Cancel any time</strong> from Settings → Hosting in your Little Dipper. You won't be charged again, and hosting continues to the end of the month you've paid for.</li>
+      <li><strong>A charge you didn't expect?</strong> Write to us within 14 days and we'll refund that month's {HOSTED_MONTHLY} in full. No questions, no forms.</li>
+      <li><strong>If we stop hosting</strong>, or end your hosting for reasons that aren't about how you used it, we refund any time you've paid for and won't get.</li>
+    </ul>
+    <p>Refunds go back to the card you paid with, through Stripe and Link, and usually arrive within 5 to 10 business days.</p>
+    <p>To ask for a refund, write to <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> with your Little Dipper's address, or the email on your receipt.</p>
+  </div>
+</Base>

@@ -1,0 +1,80 @@
+---
+/**
+ * Privacy policy, with the honest line (LD-114): what we can and can't reach, each limit paired with what we do about
+ * it, and clear that the limits come with all cloud hosting. Only claims that are true of the code today.
+ */
+import Base from '../layouts/Base.astro';
+import { BACKUP_PARTNER, CONTACT_EMAIL, HOST_PARTNER, LEGAL_UPDATED } from '../lib/config';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+<Base title="Privacy · Big Dipper" description="What Big Dipper knows about you, what it can and can't reach, and who else is involved.">
+  <div class="narrow hero" style="padding-bottom: 0">
+    <div class="kicker">Privacy</div>
+    <h1 style="font-size: clamp(34px, 5vw, 48px)">Your life stays on your Little Dipper.</h1>
+    <p class="lede">We built Big Dipper so we'd know as little about you as possible. This page says what we do know, what we could reach and don't, and who else is involved.</p>
+    <p class="note">Last updated {LEGAL_UPDATED}. See also our <a href={`${base}/terms`}>terms</a>.</p>
+  </div>
+
+  <div class="narrow prose">
+    <h2>The short version</h2>
+    <ul>
+      <li>Everything you put in your Little Dipper lives on a computer of its own, not in a shared database. We don't look at it, and nothing we build reads it.</li>
+      <li>We never sell your data, show you ads, or use your data to train AI.</li>
+      <li>Your Little Dipper doesn't report back to us. No analytics, no tracking, no usage data.</li>
+      <li>What we do hold is small: what it takes to run your hosting, take payment, and answer you when you write.</li>
+    </ul>
+
+    <h2>What's on your Little Dipper</h2>
+    <p>Your records, documents, messages and connections live on your Little Dipper's own computer and disk at {HOST_PARTNER}, in the United States. The disk is encrypted by {HOST_PARTNER}. Inside, the most sensitive values (ID and account numbers, documents, messages and keys) are encrypted again by Little Dipper, and every time an app or assistant reveals a secret value, it's written to your Activity log.</p>
+    <p>It leaves your Little Dipper only when you send it: when you share with someone, connect an app or assistant, or send us feedback. You see what goes before it goes.</p>
+
+    <h2>What we could reach, and what we do about it</h2>
+    <p>We'd rather be honest than reassuring. Whoever runs a computer in the cloud can technically reach what's on it. That's true of every cloud service you use, from the biggest companies down. Here's how it applies to us, and what we do about each part.</p>
+    <ul class="honest">
+      <li><strong>As the people who run the hosting account, we could technically get into a running Little Dipper or copy its disk.</strong> {HOST_PARTNER} doesn't let anyone switch that off. What we do: we don't go in. The service that looks after your Little Dipper can create it, start and stop it, update it and arrange its backups. It has no way to read what's inside, and its code is <a href="https://github.com/big-dipper/bigdipper">open for anyone to check</a>.</li>
+      <li><strong>{HOST_PARTNER} runs the hardware.</strong> What we do: {HOST_PARTNER} is bound by its contracts and privacy commitments not to access customers' data, and the disk is encrypted.</li>
+      <li><strong>Backups are stored at a second company, {BACKUP_PARTNER}.</strong> What we do: each copy is sealed with your Little Dipper's own key before it leaves, so neither we nor {BACKUP_PARTNER} can open it. Only your recovery kit can.</li>
+      <li><strong>AI assistants you connect read what you let them see,</strong> and that goes to the company that runs them. What we do: you choose what each assistant can see, every action it takes is logged, and you can narrow or end its access at any moment.</li>
+      <li><strong>If you want more,</strong> you can move your Little Dipper to your own cloud account or a computer at home whenever you like, with everything in it.</li>
+    </ul>
+
+    <h2>What Big Dipper itself holds</h2>
+    <ul>
+      <li><strong>For hosting:</strong> your Little Dipper's address and ID, when it was made, and which version it runs. We need these to keep it running and up to date. Hosting doesn't need your name.</li>
+      <li><strong>For payment:</strong> Stripe and Link collect your card, name, email and country to take payment and handle tax. We never see your card number. In Stripe we can see the name and email you gave, your country, and whether payments are going through, and we use them only for billing.</li>
+      <li><strong>Sealed backups:</strong> kept at {BACKUP_PARTNER} for 30 days, unreadable without your recovery kit. You can turn them off and delete them in Settings → Backups.</li>
+      <li><strong>Feedback you send:</strong> what you wrote, your screenshot (blurred unless you chose otherwise), and your Little Dipper's address and ID so we can reply. Not your name.</li>
+      <li><strong>The waitlist:</strong> if you leave your email when hosting is full, we use it only to tell you when a spot opens, then delete it.</li>
+      <li><strong>Logs:</strong> our servers keep short-lived technical logs, such as IP addresses and the time of each request, to keep things running and stop abuse.</li>
+      <li><strong>This website</strong> uses no analytics, no tracking and no advertising cookies.</li>
+    </ul>
+
+    <h2>Who else is involved</h2>
+    <p>We use a few companies to run Big Dipper. Each gets only what it needs for its part.</p>
+    <ul>
+      <li><strong>{HOST_PARTNER}</strong> runs the computer your Little Dipper lives on.</li>
+      <li><strong>{BACKUP_PARTNER}</strong> stores sealed backups and runs the addresses at <code>mylittledipper.org</code>.</li>
+      <li><strong>Render</strong> runs this website and Big Dipper's own service.</li>
+      <li><strong>Stripe and Link</strong> take payments and handle tax (<a href="https://stripe.com/privacy">Stripe's privacy policy</a>).</li>
+      <li><strong>Linear</strong> is where we keep feedback and the waitlist.</li>
+    </ul>
+    <p>The AI companies whose assistants you connect, and anyone you share with, aren't working for us. Your Little Dipper deals with them directly, at your choice, and their own policies apply.</p>
+
+    <h2>If someone asks us for your data</h2>
+    <p>If a government or court asks us for information about you, we'll tell you before we answer unless the law forbids it, and we'll push back on requests that go too far. We can only hand over what we hold: the short list above. Sealed backups can't be opened without your recovery kit.</p>
+
+    <h2>Your choices</h2>
+    <ul>
+      <li><strong>See and take your data:</strong> it's already in your hands. Download everything from your Little Dipper at any time.</li>
+      <li><strong>Correct or delete it:</strong> change or delete anything in your Little Dipper yourself. To delete what we hold, cancel your hosting and write to us. We'll delete your Little Dipper, its backups and anything else we keep about you, except payment records Stripe and Link must keep by law.</li>
+      <li><strong>Ask us anything</strong> about your data, wherever you live. We'll answer within 30 days.</li>
+    </ul>
+    <p>Big Dipper is for people 18 and older, and we don't knowingly collect information from children.</p>
+
+    <h2>Changes</h2>
+    <p>If we change this policy in a way that matters, we'll tell you inside your Little Dipper at least 30 days before it applies.</p>
+
+    <h2>Talk to us</h2>
+    <p>Write to <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.</p>
+  </div>
+</Base>
