@@ -19,7 +19,7 @@ export const HOST_PARTNER = 'Fly.io';
 export const BACKUP_PARTNER = 'Cloudflare';
 
 /** Where people write to us about the terms, privacy, refunds or anything else (Cloudflare Email Routing forwards it). */
-export const CONTACT_EMAIL = 'hello@thebigdipper.org';
+export const CONTACT_EMAIL = 'support@thebigdipper.org';
 /** The terms, privacy and refund pages: when they last changed. */
 export const LEGAL_UPDATED = 'December 22, 2026';
 /** Hosting: how long after a missed payment before a Little Dipper pauses, and how long it stays paused before its
