@@ -25,7 +25,7 @@
  *   PORT                 default 4500
  */
 import Fastify from 'fastify';
-import { identityFromSecret } from './kit/protocol.js';
+import { identityFromSecret, lookupDescriptor } from './kit/protocol.js';
 import { createService, fastifyAdapter } from './kit/service.js';
 import { folderSink, parseFeedback } from './feedback.js';
 import { fileIssue, linearFromEnv, linearSink } from './linear.js';
@@ -302,6 +302,24 @@ app.get('/', async () => ({ service: 'Big Dipper', id: identity.id, version: VER
 await app.listen({ port, host: '0.0.0.0' });
 // Pausing and waking hosted nodes by what Stripe says (see billing.ts lapse()). Every 6 hours, and soon after start.
 // Removing nodes paused for ~90 days is not automated yet: it's logged, for a person to do (keeping the sealed copy).
+/**
+ * A node paused longer than BD_PAUSE_REMOVE_DAYS (default 90): keep its newest sealed copy for a year, then remove its
+ * computer and free its name. Only with BD_PAUSE_REMOVE=on; otherwise it's logged for a person to decide. Never
+ * removes a node that has no sealed copy to keep.
+ */
+const removeAfterDays = Number(env.BD_PAUSE_REMOVE_DAYS || 90);
+async function removePaused(n: { id: string; url: string }, since: string) {
+  if (env.BD_PAUSE_REMOVE !== 'on') { app.log.warn({ node: n.id, pausedSince: since }, `paused over ${removeAfterDays} days: due for removal (BD_PAUSE_REMOVE is off)`); return; }
+  if (!host) return;
+  if (!backups) { app.log.warn({ node: n.id }, 'not removing a long-paused node: no backup store to keep its copy in'); return; }
+  const { nodeId } = await lookupDescriptor(n.url);
+  const kept = await backups.keepNewest(nodeId);
+  if (!kept) { app.log.warn({ node: n.id, nodeId }, 'not removing a long-paused node: it has no sealed copy to keep'); return; }
+  await host.destroy(n.id);
+  await namesFromEnv()?.releaseFor(host.dnsTarget(n.id)).catch(() => {});
+  app.log.info({ node: n.id, nodeId, kept, pausedSince: since }, 'removed a long-paused node; its sealed copy is kept for a year');
+}
+
 async function sweepPauses() {
   if (!host || !billing) return;
   const zone = (env.BD_NODE_DOMAIN || '').trim().toLowerCase();
@@ -325,7 +343,7 @@ async function sweepPauses() {
       const since = await host.pausedSince(n.id);
       if (l.paused && !since) { await host.setAwake(n.id, false); app.log.info({ node: n.id, lapsedAt: l.lapsedAt }, 'paused (payment lapsed past the grace period)'); }
       else if (!l.paused && since) { await host.setAwake(n.id, true); app.log.info({ node: n.id }, 'woke (paid up)'); }
-      else if (since && Date.now() - Date.parse(since) > 90 * 86400_000) app.log.warn({ node: n.id, pausedSince: since }, 'paused over 90 days: due for removal (keep its sealed copy a year)');
+      else if (l.paused && since && Date.now() - Date.parse(since) > removeAfterDays * 86400_000) await removePaused(n, since);
     } catch (e) {
       app.log.warn({ node: n.id, err: String(e) }, 'pause sweep: skipped a node');
     }

@@ -9,7 +9,13 @@
  *
  * Settings: STRIPE_SECRET_KEY, STRIPE_PRICE_ID. BD_TRIAL_DAYS (default 30). BD_BILLING_FROM (a date): nodes made
  * before billing existed count their trial from then.
+ *
+ * Notices: BD_NOTICE (one or two sentences) and BD_NOTICE_URL (where to read more) go out with every plan check, which
+ * every hosted node makes about twice a day; Home shows it until the owner dismisses it. This is how we give the 30 days'
+ * notice the terms promise before a price or terms change: set it at least 30 days ahead. Clear it to stop.
  */
+import crypto from 'node:crypto';
+
 const API = 'https://api.stripe.com/v1';
 const VERSION = '2025-03-31.basil';
 
@@ -23,7 +29,9 @@ export function billingFromEnv(env = process.env) {
   const key = (env.STRIPE_SECRET_KEY || '').trim();
   const price = (env.STRIPE_PRICE_ID || '').trim();
   if (!key || !price) return null;
-  return createBilling({ payUrl: `${(env.BD_PAY_URL || 'https://pay.thebigdipper.org').replace(/\/+$/, '')}/pay`, key, price, trialDays: Number(env.BD_TRIAL_DAYS || 30), billingFrom: env.BD_BILLING_FROM || '2026-12-22', graceDays: Number(env.BD_GRACE_DAYS || 14), priceLabel: env.BD_PRICE_LABEL || '$10 a month' });
+  const text = (env.BD_NOTICE || '').trim();
+  const notice = text ? { id: crypto.createHash('sha256').update(text).digest('hex').slice(0, 12), text: text.slice(0, 500), url: (env.BD_NOTICE_URL || '').trim() || null } : null;
+  return createBilling({ notice, payUrl: `${(env.BD_PAY_URL || 'https://pay.thebigdipper.org').replace(/\/+$/, '')}/pay`, key, price, trialDays: Number(env.BD_TRIAL_DAYS || 30), billingFrom: env.BD_BILLING_FROM || '2026-12-22', graceDays: Number(env.BD_GRACE_DAYS || 14), priceLabel: env.BD_PRICE_LABEL || '$10 a month' });
 }
 
 /** Stripe's form encoding, nested keys included (metadata[nodeId]=…). */
@@ -36,7 +44,9 @@ function form(o: Record<string, unknown>, prefix = '', out = new URLSearchParams
   return out;
 }
 
-export function createBilling(o: { payUrl: string; key: string; price: string; trialDays: number; billingFrom: string; graceDays: number; priceLabel: string }) {
+export type Notice = { id: string; text: string; url: string | null };
+
+export function createBilling(o: { notice?: Notice | null; payUrl: string; key: string; price: string; trialDays: number; billingFrom: string; graceDays: number; priceLabel: string }) {
   async function stripe<T>(method: 'GET' | 'POST', path: string, body?: Record<string, unknown>): Promise<T> {
     const r = await fetch(`${API}${path}`, {
       method, headers: { authorization: `Bearer ${o.key}`, 'stripe-version': VERSION, ...(body ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) },
@@ -117,7 +127,7 @@ export function createBilling(o: { payUrl: string; key: string; price: string; t
       return out;
     },
     async status(nodeId: string, createdAt: string | null, subscriptionId?: string) {
-      return { ...describe(await subFor(nodeId, subscriptionId), trialEndFor(createdAt)), price: o.priceLabel };
+      return { ...describe(await subFor(nodeId, subscriptionId), trialEndFor(createdAt)), price: o.priceLabel, notice: o.notice ?? null };
     },
     /** A Stripe Checkout page for this node. A card added during the trial is first charged when the trial ends. */
     async checkout(nodeId: string, nodeAddress: string, createdAt: string | null, returnUrl: string, embedded = false) {

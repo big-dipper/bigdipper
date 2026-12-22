@@ -9,8 +9,16 @@
  *
  * Settings: R2_ENDPOINT (https://<account>.r2.cloudflarestorage.com), R2_BUCKET, R2_ACCESS_KEY_ID,
  * R2_SECRET_ACCESS_KEY. The key should reach this bucket only. Without them, backups are off and nodes are told so.
+ *
+ * Kept copies: when a long-paused node's computer is removed, its newest copy is first copied to kept/<nodeId>/,
+ * which a second lifecycle rule deletes after a year (the terms promise it). Still sealed: only the recovery kit opens it.
  */
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 
 const enc = (s: string) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 const sha256 = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
@@ -47,7 +55,11 @@ export function createBackupStore(o: { endpoint: string; bucket: string; id: str
     return `${o.endpoint}${path}?${qs}&X-Amz-Signature=${crypto.createHmac('sha256', kSign).update(toSign).digest('hex')}`;
   }
 
-  const folder = (nodeId: string) => `nodes/${nodeId.replace(/[^A-Za-z0-9_-]/g, '')}/`;
+  const safe = (nodeId: string) => nodeId.replace(/[^A-Za-z0-9_-]/g, '');
+  const folder = (nodeId: string) => `nodes/${safe(nodeId)}/`;
+  const keptFolder = (nodeId: string) => `kept/${safe(nodeId)}/`;
+  /** Names start with the date, so the last in order is the newest. */
+  const newest = (keys: string[]) => keys.filter((k) => k.endsWith('.ldbackup')).sort().at(-1) ?? null;
 
   async function list(prefix: string) {
     const keys: string[] = [];
@@ -80,8 +92,35 @@ export function createBackupStore(o: { endpoint: string; bucket: string; id: str
       }
       return keys.length;
     },
-    /** A short-lived download link, for a restore the owner asked for. */
-    downloadUrl(key: string) { return presign('GET', key); },
+    /** A short-lived download link, for a restore the owner asked for (at most 7 days, SigV4's limit). */
+    downloadUrl(key: string, expires = 900) { return presign('GET', key, {}, Math.min(expires, 7 * 86400)); },
+    /**
+     * Keep a node's newest copy for a year: copy it to kept/<nodeId>/. Returns the kept key, or null if the node has
+     * no copy here. Goes through a temporary file, so a big copy never sits in memory.
+     */
+    async keepNewest(nodeId: string): Promise<string | null> {
+      const from = newest(await list(folder(nodeId)));
+      if (!from) return null;
+      const to = `${keptFolder(nodeId)}${from.split('/').at(-1)}`;
+      const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bd-keep-')), 'copy');
+      try {
+        const got = await fetch(presign('GET', from), { signal: AbortSignal.timeout(30 * 60_000) });
+        if (!got.ok || !got.body) throw new Error(`backup store read: ${got.status}`);
+        await pipeline(Readable.fromWeb(got.body as import('node:stream/web').ReadableStream), fs.createWriteStream(tmp));
+        const size = fs.statSync(tmp).size;
+        const put = await fetch(presign('PUT', to), {
+          method: 'PUT', body: Readable.toWeb(fs.createReadStream(tmp)) as unknown as BodyInit,
+          headers: { 'content-length': String(size), 'content-type': 'application/octet-stream' },
+          duplex: 'half', signal: AbortSignal.timeout(30 * 60_000),
+        } as RequestInit);
+        if (!put.ok) throw new Error(`backup store write: ${put.status}`);
+        return to;
+      } finally {
+        fs.rmSync(path.dirname(tmp), { recursive: true, force: true });
+      }
+    },
+    /** The newest kept copy of a removed node, if there is one (for a support request). */
+    async kept(nodeId: string) { return newest(await list(keptFolder(nodeId))); },
     list,
   };
 }
