@@ -137,7 +137,14 @@ const service = createService({
     },
     async 'billing.confirm'({ caller, data }) {
       const b = await billingCaller(caller);
-      return await b.billing.confirm(caller.id, String(data.sessionId || '')).catch(stripeErr);
+      const r = await b.billing.confirm(caller.id, String(data.sessionId || '')).catch(stripeErr);
+      // Paid while paused: wake it now, not at the next sweep.
+      const a = await hostedApp(caller);
+      if (r.subscriptionId && a && host && a.id !== 'dev' && (await host.pausedSince(a.id).catch(() => null))) {
+        await host.setAwake(a.id, true).catch((e) => app.log.warn({ err: String(e), node: a.id }, 'could not wake a node that just paid'));
+        app.log.info({ node: a.id }, 'woke a paused node after payment');
+      }
+      return r;
     },
     async 'billing.portal'({ caller, data }) {
       const b = await billingCaller(caller);
@@ -293,4 +300,40 @@ if (host) {
 app.get('/', async () => ({ service: 'Big Dipper', id: identity.id, version: VERSION, capabilities: service.descriptor().capabilities }));
 
 await app.listen({ port, host: '0.0.0.0' });
+// Pausing and waking hosted nodes by what Stripe says (see billing.ts lapse()). Every 6 hours, and soon after start.
+// Removing nodes paused for ~90 days is not automated yet: it's logged, for a person to do (keeping the sealed copy).
+async function sweepPauses() {
+  if (!host || !billing) return;
+  const zone = (env.BD_NODE_DOMAIN || '').trim().toLowerCase();
+  const resolver = new Resolver({ timeout: 3000, tries: 2 }); resolver.setServers(['1.1.1.1', '8.8.8.8']);
+  const appOf = async (address: string) => {
+    let h = (() => { try { return new URL(address).hostname.toLowerCase(); } catch { return ''; } })();
+    if (zone && h.endsWith(`.${zone}`)) h = (await resolver.resolveCname(h).catch(() => []))[0]?.toLowerCase() || '';
+    return h.endsWith('.fly.dev') ? h.split('.')[0] : null;
+  };
+  const rank = (st: string) => (['trialing', 'active', 'past_due', 'unpaid'].includes(st) ? 2 : 1);
+  const subs = new Map<string, Awaited<ReturnType<typeof billing.allSubscriptions>>[number]>();
+  for (const sub of await billing.allSubscriptions()) {
+    const id = await appOf(sub.metadata?.nodeAddress || '');
+    if (!id) continue;
+    const had = subs.get(id);
+    if (!had || rank(sub.status) > rank(had.status)) subs.set(id, sub);
+  }
+  for (const n of await host.listNodes()) {
+    try {
+      const l = billing.lapseFor(subs.get(n.id) ?? null, n.createdAt);
+      const since = await host.pausedSince(n.id);
+      if (l.paused && !since) { await host.setAwake(n.id, false); app.log.info({ node: n.id, lapsedAt: l.lapsedAt }, 'paused (payment lapsed past the grace period)'); }
+      else if (!l.paused && since) { await host.setAwake(n.id, true); app.log.info({ node: n.id }, 'woke (paid up)'); }
+      else if (since && Date.now() - Date.parse(since) > 90 * 86400_000) app.log.warn({ node: n.id, pausedSince: since }, 'paused over 90 days: due for removal (keep its sealed copy a year)');
+    } catch (e) {
+      app.log.warn({ node: n.id, err: String(e) }, 'pause sweep: skipped a node');
+    }
+  }
+}
+if (host && billing && env.BD_PAUSE_SWEEP !== 'off') {
+  setTimeout(() => { sweepPauses().catch((e) => app.log.warn({ err: String(e) }, 'pause sweep failed')); }, 60_000).unref();
+  setInterval(() => { sweepPauses().catch((e) => app.log.warn({ err: String(e) }, 'pause sweep failed')); }, 6 * 3600_000).unref();
+}
+
 app.log.info(`Big Dipper service ${identity.id} at ${address}; feedback goes to ${sink.name}`);

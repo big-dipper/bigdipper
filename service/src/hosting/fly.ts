@@ -106,6 +106,28 @@ export class FlyHost implements Host {
     await this.api('POST', `/apps/${app}/machines/${m.id}`, { config: { ...full.config, image } });
   }
 
+  /**
+   * Awake: always on. Paused (a lapsed payment): the machine stops, and starts only when someone visits, so the
+   * owner can still reach their pause screen (and their data) while it costs us next to nothing. When it was paused
+   * is kept on the machine itself (metadata), so Big Dipper still needs no database.
+   */
+  async setAwake(app: string, awake: boolean) {
+    const m = await this.machine(app);
+    const full = await this.api<{ config: { services?: Record<string, unknown>[]; metadata?: Record<string, string> } & Record<string, unknown> }>('GET', `/apps/${app}/machines/${m.id}`);
+    const metadata = { ...(full.config.metadata ?? {}) };
+    if (awake) delete metadata['bd-paused']; else metadata['bd-paused'] = metadata['bd-paused'] || new Date().toISOString();
+    const services = (full.config.services ?? []).map((sv) => ({ ...sv, autostart: true, autostop: awake ? 'off' : 'stop', min_machines_running: awake ? 1 : 0 }));
+    await this.api('POST', `/apps/${app}/machines/${m.id}`, { config: { ...full.config, services, metadata } });
+    if (!awake) await this.api('POST', `/apps/${app}/machines/${m.id}/stop`).catch(() => {});
+  }
+
+  /** When the node was paused, or null if it's awake. */
+  async pausedSince(app: string): Promise<string | null> {
+    const m = await this.machine(app);
+    const full = await this.api<{ config: { metadata?: Record<string, string> } }>('GET', `/apps/${app}/machines/${m.id}`);
+    return full.config.metadata?.['bd-paused'] || null;
+  }
+
   async restart(app: string) {
     const m = await this.machine(app);
     await this.api('POST', `/apps/${app}/machines/${m.id}/restart`);

@@ -37,6 +37,9 @@ export interface Host {
   /** Move the node to another release. Its disk, and everything on it, stays as it is. */
   updateImage(id: string, image: string): Promise<void>;
   restart(id: string): Promise<void>;
+  /** Awake (always on) or paused (stopped, starts only when visited). */
+  setAwake(id: string, awake: boolean): Promise<void>;
+  pausedSince(id: string): Promise<string | null>;
   status(id: string): Promise<NodeStatus>;
   /** Remove the node and its disk. Only after the owner moved out, the grace period ended, or it was never claimed. */
   destroy(id: string): Promise<void>;

@@ -15,14 +15,15 @@ const VERSION = '2025-03-31.basil';
 
 type Sub = {
   id: string; status: string; customer: string; trial_end: number | null; cancel_at_period_end: boolean; cancel_at: number | null;
-  metadata: Record<string, string>; items: { data: { current_period_end?: number }[] };
+  metadata: Record<string, string>; items: { data: { current_period_end?: number; current_period_start?: number }[] };
+  ended_at?: number | null;
 };
 
 export function billingFromEnv(env = process.env) {
   const key = (env.STRIPE_SECRET_KEY || '').trim();
   const price = (env.STRIPE_PRICE_ID || '').trim();
   if (!key || !price) return null;
-  return createBilling({ payUrl: `${(env.BD_PAY_URL || 'https://pay.thebigdipper.org').replace(/\/+$/, '')}/pay`, key, price, trialDays: Number(env.BD_TRIAL_DAYS || 30), billingFrom: env.BD_BILLING_FROM || '2026-12-22', priceLabel: env.BD_PRICE_LABEL || '$10 a month' });
+  return createBilling({ payUrl: `${(env.BD_PAY_URL || 'https://pay.thebigdipper.org').replace(/\/+$/, '')}/pay`, key, price, trialDays: Number(env.BD_TRIAL_DAYS || 30), billingFrom: env.BD_BILLING_FROM || '2026-12-22', graceDays: Number(env.BD_GRACE_DAYS || 14), priceLabel: env.BD_PRICE_LABEL || '$10 a month' });
 }
 
 /** Stripe's form encoding, nested keys included (metadata[nodeId]=…). */
@@ -35,7 +36,7 @@ function form(o: Record<string, unknown>, prefix = '', out = new URLSearchParams
   return out;
 }
 
-export function createBilling(o: { payUrl: string; key: string; price: string; trialDays: number; billingFrom: string; priceLabel: string }) {
+export function createBilling(o: { payUrl: string; key: string; price: string; trialDays: number; billingFrom: string; graceDays: number; priceLabel: string }) {
   async function stripe<T>(method: 'GET' | 'POST', path: string, body?: Record<string, unknown>): Promise<T> {
     const r = await fetch(`${API}${path}`, {
       method, headers: { authorization: `Bearer ${o.key}`, 'stripe-version': VERSION, ...(body ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) },
@@ -64,8 +65,27 @@ export function createBilling(o: { payUrl: string; key: string; price: string; t
     return live[0] ?? found.data[0] ?? null;
   }
 
+  /**
+   * Whether the node is paid up, and if not, since when. No card after the trial, a cancelled plan that has run
+   * out, or a payment that keeps failing all start the clock; after graceDays the node is paused.
+   */
+  function lapse(s: Sub | null, trialEnd: Date): { lapsedAt: string | null; pausedAt: string | null; paused: boolean } {
+    let at: number | null = null;
+    if (!s || ['canceled', 'incomplete', 'incomplete_expired'].includes(s.status)) {
+      at = Math.max(trialEnd.getTime(), (s?.ended_at ?? 0) * 1000);
+    } else if (s.status === 'past_due' || s.status === 'unpaid') {
+      at = (s.items?.data?.[0]?.current_period_start ?? Math.floor(Date.now() / 1000)) * 1000;
+    }
+    if (at === null || at > Date.now()) return { lapsedAt: null, pausedAt: null, paused: false };
+    const pausedAt = at + o.graceDays * 86400_000;
+    return { lapsedAt: new Date(at).toISOString(), pausedAt: new Date(pausedAt).toISOString(), paused: Date.now() >= pausedAt };
+  }
+
   /** The plan as the owner sees it. */
   function describe(s: Sub | null, trialEnd: Date) {
+    return { ...describePlan(s, trialEnd), ...lapse(s, trialEnd) };
+  }
+  function describePlan(s: Sub | null, trialEnd: Date) {
     const periodEnd = s?.items?.data?.[0]?.current_period_end;
     const iso = (t?: number | null) => (t ? new Date(t * 1000).toISOString() : null);
     if (!s || s.status === 'canceled' || s.status === 'incomplete_expired' || s.status === 'incomplete') {
@@ -82,6 +102,20 @@ export function createBilling(o: { payUrl: string; key: string; price: string; t
 
   return {
     trialEndFor,
+    /** Paid up or not, for the pause sweep. */
+    lapseFor(s: Sub | null, createdAt: string | null) { return lapse(s, trialEndFor(createdAt)); },
+    /** Every subscription, for the pause sweep (Stripe is the record). */
+    async allSubscriptions() {
+      const out: Sub[] = [];
+      let after: string | undefined;
+      for (;;) {
+        const page = await stripe<{ data: Sub[]; has_more: boolean }>('GET', `/subscriptions?status=all&limit=100${after ? `&starting_after=${after}` : ''}`);
+        out.push(...page.data);
+        if (!page.has_more || !page.data.length) break;
+        after = page.data[page.data.length - 1].id;
+      }
+      return out;
+    },
     async status(nodeId: string, createdAt: string | null, subscriptionId?: string) {
       return { ...describe(await subFor(nodeId, subscriptionId), trialEndFor(createdAt)), price: o.priceLabel };
     },
