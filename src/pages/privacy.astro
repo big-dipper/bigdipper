@@ -43,6 +43,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       <li><strong>For hosting:</strong> your Little Dipper's address and ID, when it was made, and which version it runs. We need these to keep it running and up to date. Hosting doesn't need your name.</li>
       <li><strong>For payment:</strong> Stripe and Link collect your card, name, email and country to take payment and handle tax. We never see your card number. In Stripe we can see the name and email you gave, your country, and whether payments are going through, and we use them only for billing.</li>
       <li><strong>Sealed backups:</strong> kept at {BACKUP_PARTNER} for 30 days, unreadable without your recovery kit. You can turn them off and delete them in Settings → Backups.</li>
+      <li><strong>Email you forward in:</strong> email sent to your Little Dipper's address passes through {BACKUP_PARTNER} and our service on its way to your Little Dipper, and isn't kept by either. Your Little Dipper only takes email that's provably from you.</li>
       <li><strong>Feedback you send:</strong> what you wrote, your screenshot (blurred unless you chose otherwise), and your Little Dipper's address and ID so we can reply. Not your name.</li>
       <li><strong>The waitlist:</strong> if you leave your email when hosting is full, we use it only to tell you when a spot opens, then delete it.</li>
       <li><strong>Logs:</strong> our servers keep short-lived technical logs, such as IP addresses and the time of each request, to keep things running and stop abuse.</li>
@@ -53,7 +54,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
     <p>We use a few companies to run Big Dipper. Each gets only what it needs for its part.</p>
     <ul>
       <li><strong>{HOST_PARTNER}</strong> runs the computer your Little Dipper lives on.</li>
-      <li><strong>{BACKUP_PARTNER}</strong> stores sealed backups and runs the addresses at <code>mylittledipper.org</code>.</li>
+      <li><strong>{BACKUP_PARTNER}</strong> stores sealed backups, runs the addresses at <code>mylittledipper.org</code>, and passes on email you forward to your Little Dipper.</li>
       <li><strong>Render</strong> runs this website and Big Dipper's own service.</li>
       <li><strong>Stripe and Link</strong> take payments and handle tax (<a href="https://stripe.com/privacy">Stripe's privacy policy</a>).</li>
       <li><strong>Linear</strong> is where we keep feedback and the waitlist.</li>
