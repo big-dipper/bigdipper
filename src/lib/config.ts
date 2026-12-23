@@ -17,3 +17,12 @@ export const TRIAL_DAYS = 30;
 /** The companies behind our hosting. Names only until we have permission to show their logos. */
 export const HOST_PARTNER = 'Fly.io';
 export const BACKUP_PARTNER = 'Cloudflare';
+
+/** Where people write to us about the terms, privacy, refunds or anything else (Cloudflare Email Routing forwards it). */
+export const CONTACT_EMAIL = 'support@thebigdipper.org';
+/** The terms, privacy and refund pages: when they last changed. */
+export const LEGAL_UPDATED = 'December 22, 2026';
+/** Hosting: how long after a missed payment before a Little Dipper pauses, and how long it stays paused before its
+ *  computer is removed (its last sealed copy is kept a year after that). Big Dipper's service enforces the first. */
+export const GRACE_DAYS = 14;
+export const PAUSED_REMOVE_DAYS = 90;

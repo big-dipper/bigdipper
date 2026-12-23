@@ -1,0 +1,73 @@
+---
+/** Terms for Big Dipper Hosting and Big Dipper's services. Plain words first; a lawyer's review runs alongside (LD-114). */
+import Base from '../layouts/Base.astro';
+import { BACKUP_PARTNER, CONTACT_EMAIL, GRACE_DAYS, HOSTED_MONTHLY, HOST_PARTNER, LEGAL_UPDATED, PAUSED_REMOVE_DAYS, TRIAL_DAYS } from '../lib/config';
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+<Base title="Terms · Big Dipper" description="The terms for Big Dipper Hosting and Big Dipper's services, in plain words.">
+  <div class="narrow hero" style="padding-bottom: 0">
+    <div class="kicker">Terms</div>
+    <h1 style="font-size: clamp(34px, 5vw, 48px)">The deal, in plain words.</h1>
+    <p class="lede">These terms cover Big Dipper Hosting, this website, and the Big Dipper services a Little Dipper can connect to. Using them means you agree to these terms.</p>
+    <p class="note">Last updated {LEGAL_UPDATED}. See also our <a href={`${base}/privacy`}>privacy policy</a> and <a href={`${base}/refunds`}>refund policy</a>.</p>
+  </div>
+
+  <div class="narrow prose">
+    <h2>Who we are</h2>
+    <p>Big Dipper is a small, independent project based in Salt Lake City, Utah, working toward becoming a nonprofit. It's the home of Little Dipper, free and open-source software for keeping your life's information in one place you own. When these terms say “we” or “us,” they mean Big Dipper.</p>
+    <p>Little Dipper itself is licensed under the <a href="https://github.com/big-dipper/littledipper">GNU AGPL</a>. These terms don't limit what that license lets you do with the software. They cover the hosting and services we provide.</p>
+
+    <h2>Your Little Dipper is yours</h2>
+    <ul>
+      <li><strong>Your data stays yours.</strong> You keep every right to what you put in your Little Dipper. We take no ownership of it and no license to use it, beyond what it takes to keep your Little Dipper running and backed up for you.</li>
+      <li><strong>We don't look, sell or train.</strong> We don't read your data, sell it, use it for ads, or use it to train AI. Our <a href={`${base}/privacy`}>privacy policy</a> says exactly what we can and can't reach, including the limits that come with any cloud hosting.</li>
+      <li><strong>One owner, for personal use.</strong> A Little Dipper belongs to one person and holds that person's life. It isn't meant to be run by a business on someone's behalf.</li>
+      <li><strong>You hold the keys.</strong> There's no Big Dipper account. Your passkey and recovery kit unlock your Little Dipper, and keeping them safe is up to you. Nobody, including us, can unlock it without them.</li>
+    </ul>
+
+    <h2>The free trial and paying</h2>
+    <ul>
+      <li><strong>Free for {TRIAL_DAYS} days.</strong> No card needed to start.</li>
+      <li><strong>Then {HOSTED_MONTHLY} a month, tax included.</strong> You add a card from inside your Little Dipper. It renews every month until you cancel.</li>
+      <li><strong>Who you pay.</strong> Payments are handled by Stripe. Link, Stripe's checkout service, sells the subscription on our behalf and handles sales tax, so your receipt says “Sold through Link” and your statement shows <code>LINK.COM* BIG DIPPER</code>. <a href="https://link.com/terms">Link's terms</a> also apply to the purchase itself.</li>
+      <li><strong>Cancel any time</strong> from Settings → Hosting in your Little Dipper. You won't be charged again, and hosting continues to the end of the month you've paid for. Our <a href={`${base}/refunds`}>refund policy</a> covers the rest.</li>
+      <li><strong>Price changes.</strong> If the price ever changes, we'll tell you inside your Little Dipper at least 30 days before it affects you, so you can decide first.</li>
+    </ul>
+
+    <h2>If payment stops</h2>
+    <p>Nothing is lost by surprise. If the trial ends without a card, or payments stop:</p>
+    <ul>
+      <li><strong>First, {GRACE_DAYS} days of grace.</strong> Everything keeps working, with a clear note inside your Little Dipper.</li>
+      <li><strong>Then it pauses.</strong> Your Little Dipper goes to sleep with everything in it. You can still sign in, add a card, save your recovery kit, make a backup and download everything. People and assistants connected to it see that it's away, and messages to you wait. Adding a card wakes it right back up.</li>
+      <li><strong>After {PAUSED_REMOVE_DAYS} days paused,</strong> we may remove the computer it runs on. We keep its last sealed backup for one more year, so with your recovery kit you can still bring it back, here or anywhere else. After that year, the copy is deleted.</li>
+    </ul>
+
+    <h2>Leaving</h2>
+    <p>You can leave whenever you like, with everything. A backup and your recovery kit bring your Little Dipper back on your own cloud account, your own computer, or here. When you leave, cancel in Settings → Hosting. Sealed copies at {BACKUP_PARTNER} expire within 30 days, or you can delete them at once from Settings → Backups.</p>
+
+    <h2>Using it fairly</h2>
+    <p>Please don't use Big Dipper Hosting or our services to:</p>
+    <ul>
+      <li>break the law, or hold or share material that's illegal to have;</li>
+      <li>harm, harass, deceive or spy on other people, or store their information in ways they haven't agreed to and the law doesn't allow;</li>
+      <li>attack, overload or probe our systems, {HOST_PARTNER}'s or anyone else's;</li>
+      <li>run something other than Little Dipper on the hosting, such as crypto mining or a public website for lots of visitors.</li>
+    </ul>
+    <p>If a Little Dipper is used this way, we may pause it or end its hosting. Unless the law or an emergency stops us, we'll tell you why first and give you the chance to take your data.</p>
+
+    <h2>What we promise, and what we can't</h2>
+    <ul>
+      <li><strong>We'll do our best.</strong> We'll keep your Little Dipper running, install updates, and keep nightly sealed backups, as described on the <a href={`${base}/hosting/managed`}>hosting page</a>.</li>
+      <li><strong>It's early.</strong> Big Dipper is new and small. Things can break, and we can't promise it will always be available or free of mistakes. That's one reason your Little Dipper also asks you to keep a copy on your own computer.</li>
+      <li><strong>If we ever stop hosting,</strong> we'll tell you at least 90 days ahead, help you move, and refund any time you've paid for and won't get.</li>
+    </ul>
+
+    <h2>The legal part</h2>
+    <p>The hosting and services are provided “as is.” As far as the law allows, we make no warranties beyond what these terms say, and we aren't liable for indirect or consequential losses, such as lost profits or lost data you could have restored from a backup. If we're responsible for a loss, our total liability is limited to what you paid us in the 12 months before it. Some places don't allow these limits, so they may not all apply to you.</p>
+    <p>You must be 18 or older to use Big Dipper Hosting. These terms are governed by the laws of the State of Utah, and any dispute goes to the state or federal courts in Salt Lake County, Utah, unless the law where you live gives you the right to bring it there.</p>
+    <p>If we change these terms in a way that matters, we'll tell you inside your Little Dipper at least 30 days before the change applies to you. If you don't agree, you can leave before then.</p>
+
+    <h2>Talk to us</h2>
+    <p>Write to <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>, or send feedback from inside your Little Dipper.</p>
+  </div>
+</Base>
