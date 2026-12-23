@@ -63,6 +63,9 @@ services:
       # Short addresses for new nodes (jane.mylittledipper.org). The token is a secret: set it in the dashboard.
       - key: BD_NODE_DOMAIN
         value: mylittledipper.org
+      # Email in (LD-128): the secret the Cloudflare Email Worker (email-worker/) sends with each message.
+      - key: BD_EMAIL_RELAY_SECRET
+        sync: false
       - key: CLOUDFLARE_API_TOKEN
         sync: false
       # Sealed copies of hosted nodes (service/src/backups.ts): an R2 bucket and a key that reaches only that bucket.

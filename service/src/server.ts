@@ -35,6 +35,7 @@ import { cleanShortName, namesFromEnv } from './hosting/names.js';
 import { backupStoreFromEnv, MAX_BACKUP_BYTES } from './backups.js';
 import { billingFromEnv } from './billing.js';
 import { payRoutes } from './pay.js';
+import { emailRelayRoutes } from './email.js';
 import { Resolver } from 'node:dns/promises';
 import { ProtocolError } from './kit/protocol.js';
 import type { Caller } from './kit/service.js';
@@ -161,6 +162,8 @@ const service = createService({
 
 fastifyAdapter(app, service);
 payRoutes(app);
+// Email in: Cloudflare's Email Worker hands each message to us for the node it's for (see email.ts).
+if (env.BD_EMAIL_RELAY_SECRET && env.BD_NODE_DOMAIN) emailRelayRoutes(app, { identity, secret: env.BD_EMAIL_RELAY_SECRET, zone: env.BD_NODE_DOMAIN.trim().toLowerCase(), isHosted: (address) => hostedHere({ id: '', address, signingKey: '', displayName: null, version: null }) });
 
 // Big Dipper Hosting: "Get my Little Dipper" creates a node and sends the person straight to its claim page.
 // No Big Dipper account: their node is their account. Off unless FLY_API_TOKEN and FLY_ORG are set.

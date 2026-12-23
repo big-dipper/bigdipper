@@ -1,0 +1,9 @@
+# Email in (LD-128): deploy with `npx wrangler deploy` from this folder, then route the zone's catch-all address to it
+# (Cloudflare → mylittledipper.org → Email Routing → Routing rules → Catch-all → Send to a Worker → little-dipper-email).
+# Set the secret once: `npx wrangler secret put RELAY_SECRET` (the same value as BD_EMAIL_RELAY_SECRET on Render).
+name = "little-dipper-email"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+RELAY_URL = "https://big-dipper-service.onrender.com/email/relay"
