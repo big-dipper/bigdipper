@@ -4,6 +4,8 @@
 name = "little-dipper-email"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
+# Email only: no web address.
+workers_dev = false
 
 [vars]
 RELAY_URL = "https://big-dipper-service.onrender.com/email/relay"
