@@ -122,6 +122,22 @@ export function createBackupStore(o: { endpoint: string; bucket: string; id: str
     /** The newest kept copy of a removed node, if there is one (for a support request). */
     async kept(nodeId: string) { return newest(await list(keptFolder(nodeId))); },
     list,
+    /** Small JSON records in the same bucket (identity verification keeps its few facts here: see verify.ts). */
+    async getJson<T>(key: string): Promise<T | null> {
+      const r = await fetch(presign('GET', key), { signal: AbortSignal.timeout(20_000) });
+      if (r.status === 404) return null;
+      if (!r.ok) throw new Error(`store read: ${r.status}`);
+      return (await r.json()) as T;
+    },
+    async putJson(key: string, value: unknown) {
+      const body = JSON.stringify(value);
+      const r = await fetch(presign('PUT', key), { method: 'PUT', body, headers: { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(body)) }, signal: AbortSignal.timeout(20_000) });
+      if (!r.ok) throw new Error(`store write: ${r.status}`);
+    },
+    async deleteKey(key: string) {
+      const r = await fetch(presign('DELETE', key), { method: 'DELETE', signal: AbortSignal.timeout(20_000) });
+      if (!r.ok && r.status !== 404) throw new Error(`store delete: ${r.status}`);
+    },
   };
 }
 

@@ -2,7 +2,7 @@
  * Big Dipper's service: the part of Big Dipper that Little Dippers connect to. Built on the service kit, so Big Dipper
  * is a service (it interacts, holds no one's life) and never a node.
  *
- * Capabilities so far: feedback (filed in Linear). Later: support, interface checks, upgrades, verification. Each
+ * Capabilities so far: feedback (filed in Linear), sealed copies, billing, identity checks. Later: support, interface checks, upgrades. Each
  * is one entry in `capabilities`; the platform-wide choices (storage, accounts, the support model) are still open,
  * so this stays small and stateless: no database.
  *
@@ -22,6 +22,8 @@
  *                        LINEAR_LABEL_WAITLIST, or written to ./waitlist-outbox without Linear.
  *                        BD_NODE_DOMAIN (e.g. mylittledipper.org) with CLOUDFLARE_API_TOKEN gives new nodes a short
  *                        address picked on the start page (jane.mylittledipper.org). See hosting/names.ts.
+ *   DIDIT_API_KEY, DIDIT_WORKFLOW_ID, DIDIT_WEBHOOK_SECRET, BD_VERIFY_HASH_KEY   turn on "Verify my identity"
+ *                        (verify.ts; needs the R2 store too). Didit's webhook goes to /verify/didit.
  *   PORT                 default 4500
  */
 import Fastify from 'fastify';
@@ -36,6 +38,7 @@ import { backupStoreFromEnv, MAX_BACKUP_BYTES } from './backups.js';
 import { billingFromEnv } from './billing.js';
 import { payRoutes } from './pay.js';
 import { emailRelayRoutes } from './email.js';
+import { verifyFromEnv, verifyRoutes } from './verify.js';
 import { Resolver } from 'node:dns/promises';
 import { ProtocolError } from './kit/protocol.js';
 import type { Caller } from './kit/service.js';
@@ -98,6 +101,21 @@ const stripeErr = (e: unknown) => {
   throw new ProtocolError(502, 'billing_unavailable', 'Billing couldn’t be reached just now. Try again in a minute.');
 };
 
+/**
+ * Verify my identity (verify.ts): for hosted nodes once their plan is paid (owner, Dec 23: not during the trial). One
+ * check a year is included; a failed check gets one free retry. BD_VERIFY_ANY_NODE=1 lets any node in (sandbox only).
+ */
+async function verifyCaller(caller: Caller) {
+  if (!verify) throw new ProtocolError(503, 'verify_off', 'Identity checks aren’t switched on at Big Dipper yet.');
+  if (env.BD_VERIFY_ANY_NODE === '1') return verify;
+  const a = await hostedApp(caller);
+  if (!a) throw new ProtocolError(403, 'not_hosted', 'For now, identity checks are for Little Dippers that Big Dipper hosts.');
+  const plan = billing ? await billing.status(caller.id, a.createdAt).catch(stripeErr) : null;
+  if (plan?.state !== 'active') throw new ProtocolError(403, 'plan_not_started', 'You can verify your identity once your plan starts, after the free trial.');
+  return verify;
+}
+
+let verify: ReturnType<typeof verifyFromEnv> = null;
 const app = Fastify({ logger: { level: env.LOG_LEVEL || 'info' }, trustProxy: true, bodyLimit: 8 * 1024 * 1024 });
 
 const service = createService({
@@ -151,6 +169,25 @@ const service = createService({
       const b = await billingCaller(caller);
       return await b.billing.portal(caller.id, String(data.subscriptionId || '') || undefined, returnTo(caller, data.returnUrl)).catch(stripeErr);
     },
+    async 'verify.start'({ caller, data }) {
+      return await (await verifyCaller(caller)).start(caller.id, caller.address, data.returnTo ? String(data.returnTo) : null);
+    },
+    async 'verify.status'({ caller }) {
+      if (!verify) throw new ProtocolError(503, 'verify_off', 'Identity checks aren’t switched on at Big Dipper yet.');
+      // Whether this node may start a check yet, and why not (the app shows the reason).
+      const why = await verifyCaller(caller).then(() => null, (e: ProtocolError) => e.code);
+      return { ...(await verify.status(caller.id)), eligible: !why, notEligible: why };
+    },
+    async 'verify.collected'({ caller, data }) {
+      if (!verify) throw new ProtocolError(503, 'verify_off', 'Identity checks aren’t switched on at Big Dipper yet.');
+      return await verify.collected(caller.id, String(data.id || ''));
+    },
+    async 'verify.remove'({ caller }) {
+      if (!verify) throw new ProtocolError(503, 'verify_off', 'Identity checks aren’t switched on at Big Dipper yet.');
+      const r = await verify.remove(caller.id);
+      app.log.info({ from: caller.id }, 'identity verification removed at the owner’s request');
+      return r;
+    },
     async 'backup.delete'({ caller }) {
       const store = await backupCaller(caller);
       const deleted = await store.deleteAll(caller.id);
@@ -160,8 +197,18 @@ const service = createService({
   },
 });
 
+verify = verifyFromEnv({
+  store: backups, identity, address,
+  log: (msg, extra) => app.log.info(extra ?? {}, msg),
+  notify: async (nodeId, nodeAddress, text) => {
+    const d = await lookupDescriptor(nodeAddress);
+    if (d.nodeId !== nodeId) throw new Error('a different node answers at that address now');
+    await service.sendMessage({ id: d.nodeId, address: nodeAddress, signingKey: d.signingKey, displayName: d.displayName, version: d.version }, text);
+  },
+});
 fastifyAdapter(app, service);
 payRoutes(app);
+verifyRoutes(app, verify);
 // Email in: Cloudflare's Email Worker hands each message to us for the node it's for (see email.ts).
 if (env.BD_EMAIL_RELAY_SECRET && env.BD_NODE_DOMAIN) emailRelayRoutes(app, { identity, secret: env.BD_EMAIL_RELAY_SECRET, zone: env.BD_NODE_DOMAIN.trim().toLowerCase(), isHosted: (address) => hostedHere({ id: '', address, signingKey: '', displayName: null, version: null }) });
 

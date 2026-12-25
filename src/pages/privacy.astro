@@ -44,6 +44,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       <li><strong>For payment:</strong> Stripe and Link collect your card, name, email and country to take payment and handle tax. We never see your card number. In Stripe we can see the name and email you gave, your country, and whether payments are going through, and we use them only for billing.</li>
       <li><strong>Sealed backups:</strong> kept at {BACKUP_PARTNER} for 30 days, unreadable without your recovery kit. You can turn them off and delete them in Settings → Backups.</li>
       <li><strong>Email you forward in:</strong> email sent to your Little Dipper's address passes through {BACKUP_PARTNER} and our service on its way to your Little Dipper, and isn't kept by either. Your Little Dipper only takes email that's provably from you.</li>
+      <li><strong>If you verify your identity:</strong> it's optional. You photograph your ID and take a selfie on Didit's own page; the photos never reach us or your Little Dipper. Once the result is in, we delete the check at Didit, which deletes the photos, the selfie and the face scan. We sign a statement of what was checked (a real person, your legal name, date of birth, over 18 and over 21, the country of your ID) and hand it to your Little Dipper, then forget those values. We keep the statement's dates and whether it still stands, and a keyed hash of your ID's country and number, so one ID can verify only one Little Dipper. That hash can't be turned back into your number, but it can still count as personal data. Remove your verification in Settings and the statement shows as withdrawn, and the hash is deleted.</li>
       <li><strong>Feedback you send:</strong> what you wrote, your screenshot (blurred unless you chose otherwise), and your Little Dipper's address and ID so we can reply. Not your name.</li>
       <li><strong>The waitlist:</strong> if you leave your email when hosting is full, we use it only to tell you when a spot opens, then delete it.</li>
       <li><strong>Logs:</strong> our servers keep short-lived technical logs, such as IP addresses and the time of each request, to keep things running and stop abuse.</li>
@@ -57,6 +58,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       <li><strong>{BACKUP_PARTNER}</strong> stores sealed backups, runs the addresses at <code>mylittledipper.org</code>, and passes on email you forward to your Little Dipper.</li>
       <li><strong>Render</strong> runs this website and Big Dipper's own service.</li>
       <li><strong>Stripe and Link</strong> take payments and handle tax (<a href="https://stripe.com/privacy">Stripe's privacy policy</a>).</li>
+      <li><strong>Didit</strong> checks your ID and selfie, only if you choose to verify your identity (<a href="https://didit.me/privacy">Didit's privacy policy</a>).</li>
       <li><strong>Linear</strong> is where we keep feedback and the waitlist.</li>
     </ul>
     <p>The AI companies whose assistants you connect, and anyone you share with, aren't working for us. Your Little Dipper deals with them directly, at your choice, and their own policies apply.</p>

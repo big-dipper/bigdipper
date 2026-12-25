@@ -77,5 +77,15 @@ services:
         sync: false
       - key: R2_SECRET_ACCESS_KEY
         sync: false
+      # Verify my identity (service/src/verify.ts): Didit's API key, workflow and webhook secret, and our own key for
+      # the one-person hash (long, random, never changed). Its records live in the R2 bucket above, under verify/.
+      - key: DIDIT_API_KEY
+        sync: false
+      - key: DIDIT_WORKFLOW_ID
+        sync: false
+      - key: DIDIT_WEBHOOK_SECRET
+        sync: false
+      - key: BD_VERIFY_HASH_KEY
+        sync: false
       - key: BD_HOSTING_IMAGE
         value: ghcr.io/big-dipper/littledipper:0.4.13
