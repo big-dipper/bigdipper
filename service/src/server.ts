@@ -69,9 +69,11 @@ async function hostedApp(caller: Caller): Promise<{ id: string; createdAt: strin
     h = (await r.resolveCname(h).catch(() => []))[0]?.toLowerCase() || '';
   }
   if (!h.endsWith('.fly.dev')) return null; // anyone can make a fly.dev app: check it's one of ours
-  if (!hostedCache || Date.now() - hostedCache.at > 5 * 60_000) hostedCache = { nodes: new Map((await host.listNodes()).map((n) => [n.id, n.createdAt])), at: Date.now() };
   const id = h.split('.')[0];
-  return hostedCache.nodes.has(id) ? { id, createdAt: hostedCache.nodes.get(id) ?? null } : null;
+  const age = hostedCache ? Date.now() - hostedCache.at : Infinity;
+  // A node made a minute ago isn't in an older list yet: look again (at most every 15 seconds) before saying no.
+  if (age > 5 * 60_000 || (!hostedCache!.nodes.has(id) && age > 15_000)) hostedCache = { nodes: new Map((await host.listNodes()).map((n) => [n.id, n.createdAt])), at: Date.now() };
+  return hostedCache!.nodes.has(id) ? { id, createdAt: hostedCache!.nodes.get(id) ?? null } : null;
 }
 const hostedHere = async (caller: Caller) => !!(await hostedApp(caller));
 async function backupCaller(caller: Caller) {
