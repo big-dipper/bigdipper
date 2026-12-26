@@ -312,7 +312,10 @@ export type Verify = ReturnType<typeof createVerify>;
 const page = (title: string, body: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
 <style>body{font:17px/1.5 system-ui,sans-serif;background:#0d1020;color:#f1ead8;display:grid;place-items:center;min-height:100vh;margin:0;padding:24px;box-sizing:border-box}main{max-width:26rem;text-align:center}h1{font-size:1.5rem;font-weight:600;margin:0 0 .5rem}p{color:#cfc7b3;margin:.5rem 0}</style></head><body><main>${body}</main></body></html>`;
 
-export function verifyRoutes(app: FastifyInstance, v: Verify | null) {
+export function verifyRoutes(app: FastifyInstance, v: Verify | null, me?: { id: string; publicKey: string; address: string }) {
+  // "Check it yourself", linked from a profile's checkmark. The page does the checking, in the visitor's browser.
+  if (me) app.get('/verify/check', async (_req, reply) => reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').header('referrer-policy', 'no-referrer').send(checkPage(me)));
+
   // Where Didit sends people when they finish. On a phone they started from a computer, this is the last screen.
   app.get('/verify/back', async (_req, reply) => reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').send(page('Thanks', `<h1>Thanks, that’s done.</h1><p>We’re checking it now. It usually takes a minute or two.</p><p>If you started on your computer, go back to it: your Little Dipper will update by itself.</p><p>Otherwise, open your Little Dipper again.</p>`)));
 
@@ -343,4 +346,109 @@ export function verifyRoutes(app: FastifyInstance, v: Verify | null) {
       return { ok: true };
     });
   });
+}
+
+/**
+ * "Check it yourself": the page a Little Dipper profile's checkmark links to. Everything is checked here, in the
+ * visitor's browser, with keys anyone can see: nothing is taken on trust from the profile, and the node's address
+ * stays after # so Big Dipper's server never learns whose profile is being checked (it only answers "does
+ * statement vst_… still stand?").
+ *   1. The node answers a one-time challenge with its own key, and that key is the node the statement is about.
+ *   2. Big Dipper's signature on the statement holds (its key is printed on this page).
+ *   3. Each fact shown matches the digest Big Dipper signed.
+ *   4. Big Dipper still stands by it.
+ */
+export function checkPage(me: { id: string; publicKey: string; address: string }) {
+  const cfg = JSON.stringify(me).replace(/</g, '\\u003c');
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Check a verified identity · Big Dipper</title>
+<style>
+body{font:17px/1.55 system-ui,sans-serif;background:#0d1020;color:#f1ead8;margin:0;padding:32px 20px;box-sizing:border-box}
+main{max-width:38rem;margin:0 auto}h1{font-size:1.7rem;font-weight:650;margin:0 0 .25rem}h2{font-size:1.05rem;margin:1.8rem 0 .5rem;color:#f1ead8}
+p{color:#cfc7b3;margin:.45rem 0}.muted{color:#9c957f;font-size:.9rem}a{color:#f3c46b}
+ol{list-style:none;padding:0;margin:1rem 0;display:grid;gap:.6rem}li{display:flex;gap:.7rem;align-items:flex-start;background:#161a30;border-radius:14px;padding:.75rem 1rem}
+.mark{flex:none;width:1.6rem;height:1.6rem;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:.9rem;background:#2a2f4a;color:#9c957f}
+.ok .mark{background:#3f8f6b;color:#fff}.bad .mark{background:#b34a3c;color:#fff}.warn .mark{background:#c08a2e;color:#fff}
+li b{display:block;font-weight:600}li span.why{display:block;color:#9c957f;font-size:.88rem}
+.facts{display:flex;flex-wrap:wrap;gap:.4rem;margin:.6rem 0}.facts span{border:1px solid #3a3f5c;border-radius:999px;padding:.2rem .7rem;font-size:.92rem}
+.verdict{font-size:1.15rem;font-weight:600;margin:1.2rem 0 .3rem}code{font-size:.78rem;word-break:break-all;color:#9c957f}
+</style></head><body><main>
+<h1>Check a verified identity</h1>
+<p id="who" class="muted">Checking…</p>
+<div class="verdict" id="verdict"></div>
+<div class="facts" id="facts"></div>
+<ol id="steps"></ol>
+<h2>What this means</h2>
+<p>Big Dipper checked this person once: a government ID, and a selfie to show they were really holding it, through an ID checking company. Then Big Dipper signed a statement of what it found, and the photos were deleted.</p>
+<p>The owner of this Little Dipper chose which facts to show here, and nothing else. A checkmark doesn’t say anything about who they are beyond these facts: it means Big Dipper checked them, they haven’t been changed since, and Big Dipper still stands by them.</p>
+<p class="muted">Every step above ran in your browser. Big Dipper’s key: <code id="key"></code></p>
+<p class="muted"><a href="https://thebigdipper.org">thebigdipper.org</a></p>
+</main>
+<script>
+(async () => {
+  const BD = ${cfg};
+  const $ = (id) => document.getElementById(id);
+  $('key').textContent = BD.id;
+  const steps = $('steps');
+  const step = (state, title, why) => { const li = document.createElement('li'); li.className = state; const m = document.createElement('span'); m.className = 'mark'; m.textContent = state === 'ok' ? '✓' : state === 'bad' ? '✕' : '!'; const t = document.createElement('div'); const b = document.createElement('b'); b.textContent = title; const w = document.createElement('span'); w.className = 'why'; w.textContent = why; t.append(b, w); li.append(m, t); steps.append(li); return state === 'ok' || state === 'warn'; };
+  const fail = (title, why) => { step('bad', title, why); $('verdict').textContent = 'This didn’t check out.'; };
+
+  const canon = (v) => v === null || typeof v !== 'object' ? JSON.stringify(v) : Array.isArray(v) ? '[' + v.map(canon).join(',') + ']' : '{' + Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}';
+  const enc = (s) => new TextEncoder().encode(s);
+  const unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+  const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');
+  const sha = (bytes) => crypto.subtle.digest('SHA-256', bytes);
+  const B32 = 'abcdefghijklmnopqrstuvwxyz234567';
+  const base32 = (buf) => { let bits = 0, val = 0, out = ''; for (const x of new Uint8Array(buf)) { val = (val << 8) | x; bits += 8; while (bits >= 5) { out += B32[(val >>> (bits - 5)) & 31]; bits -= 5; } } if (bits > 0) out += B32[(val << (5 - bits)) & 31]; return out; };
+  const idOf = async (keyB64) => 'ldn_' + base32(await sha(unb64(keyB64))).slice(0, 26);
+  const sigOk = async (keyB64, payload, sigB64) => { try { const k = await crypto.subtle.importKey('spki', unb64(keyB64), { name: 'Ed25519' }, false, ['verify']); return await crypto.subtle.verify({ name: 'Ed25519' }, k, unb64(sigB64), enc(canon(payload))); } catch { return false; } };
+  const day = (v) => { const [y, m, d] = String(v).split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }); };
+  const LABELS = { person: 'A real person', legalName: 'Legal name', birthDate: 'Date of birth', over18: 'Over 18', over21: 'Over 21', documentCountry: 'ID issued by' };
+  const factText = (k, v) => typeof v === 'boolean' ? (v ? LABELS[k] : 'Not ' + LABELS[k].toLowerCase()) : LABELS[k] + ': ' + (k === 'birthDate' ? day(v) : v);
+
+  let node = '';
+  try { node = new URL(decodeURIComponent((location.hash.match(/node=([^&]+)/) || [])[1] || '')).origin; } catch {}
+  if (!/^https:\\/\\//.test(node) && !/^http:\\/\\/(localhost|127\\.0\\.0\\.1)(:\\d+)?$/.test(node)) { $('who').textContent = 'Open this page from the “Check it yourself” link on a Little Dipper profile.'; return; }
+  $('who').textContent = node.replace(/^https?:\\/\\//, '');
+
+  // 1. The node itself answers, with its own key.
+  const challenge = b64url(crypto.getRandomValues(new Uint8Array(24)));
+  let j, desc;
+  try {
+    [j, desc] = await Promise.all([
+      fetch(node + '/public/identity?challenge=' + challenge, { cache: 'no-store' }).then((r) => { if (!r.ok) throw new Error(r.status === 404 ? 'This Little Dipper doesn’t show a verified identity.' : 'It answered ' + r.status + '.'); return r.json(); }),
+      fetch(node + '/.well-known/little-dipper', { cache: 'no-store' }).then((r) => r.json()),
+    ]);
+  } catch (e) { return fail('We couldn’t reach this Little Dipper', String(e.message || e)); }
+  const s = j.statement;
+  const nodeKeyId = await idOf(desc.signingKey);
+  const proofOk = j.proof && j.proof.challenge === challenge && new URL(j.proof.address).origin === node && j.proof.nodeId === nodeKeyId && await sigOk(desc.signingKey, j.proof, j.proofSignature);
+  if (!proofOk) return fail('This page didn’t prove it’s the Little Dipper the statement is about', 'We sent it a one-time code to sign with its own key, and the answer didn’t check out. A copy of someone else’s statement fails here.');
+  step('ok', 'This Little Dipper answered for itself', 'It signed a one-time code we sent, with its own key (' + nodeKeyId + ').');
+
+  // 2. Big Dipper signed it.
+  if (s.issuer !== BD.id || !(await sigOk(BD.publicKey, s, j.signature))) return fail('Big Dipper didn’t sign this statement', 'The signature doesn’t match Big Dipper’s key, or the statement was changed after it was signed.');
+  step('ok', 'Big Dipper signed this statement', 'Checked ' + new Date(s.issuedAt).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) + ' through ' + s.checked.by + ': ' + (s.checked.what || []).map((w) => ({ id_document: 'a government ID', liveness: 'a live selfie', face_match: 'the selfie matched to the ID photo' })[w] || w).join(', ') + '.');
+  if (s.subject !== nodeKeyId) return fail('The statement is about a different Little Dipper', 'Big Dipper signed it for ' + s.subject + ', not for this one.');
+  step('ok', 'It’s about this Little Dipper', 'The statement names this Little Dipper’s key, and nobody else’s.');
+
+  // 3. Each fact shown is the one signed.
+  const shown = Object.entries(j.disclosures || {});
+  for (const [k, d] of shown) {
+    const digest = b64url(await sha(enc(canon([d.salt, k, d.value]))));
+    if (s.facts[k] !== digest) return fail('A fact was changed', LABELS[k] + ' isn’t what Big Dipper signed.');
+  }
+  if (!shown.length) return fail('No facts shown', 'The owner hasn’t chosen any facts to show.');
+  step('ok', 'Each fact matches what Big Dipper signed', shown.length + ' shown. Facts the owner keeps private stay hidden, and can’t be worked out from the statement.');
+  for (const [k, d] of shown) { const t = document.createElement('span'); t.textContent = '✓ ' + factText(k, d.value); $('facts').append(t); }
+
+  // 4. Big Dipper still stands by it.
+  const st = await fetch('/verify/status/' + encodeURIComponent(s.id), { cache: 'no-store' }).then((r) => r.ok ? r.json() : null).catch(() => null);
+  if (!st) return fail('Big Dipper couldn’t say whether it still stands', 'Try again in a minute.');
+  if (st.status !== 'active') return fail('The owner withdrew this statement', 'Big Dipper no longer stands by it.');
+  if (st.renewalOverdue) { step('warn', 'Big Dipper still stands by it, but its yearly renewal is overdue', 'Renewal was due ' + new Date(st.renewalDue).toLocaleDateString() + '.'); $('verdict').textContent = 'Verified, renewal overdue.'; return; }
+  step('ok', 'Big Dipper still stands by it', 'Renewal due ' + new Date(st.renewalDue).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) + '.');
+  $('verdict').textContent = '✓ Verified by Big Dipper';
+})();
+</script></body></html>`;
 }

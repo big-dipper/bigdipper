@@ -210,7 +210,7 @@ verify = verifyFromEnv({
 });
 fastifyAdapter(app, service);
 payRoutes(app);
-verifyRoutes(app, verify);
+verifyRoutes(app, verify, { id: identity.id, publicKey: identity.publicKey, address });
 // Email in: Cloudflare's Email Worker hands each message to us for the node it's for (see email.ts).
 if (env.BD_EMAIL_RELAY_SECRET && env.BD_NODE_DOMAIN) emailRelayRoutes(app, { identity, secret: env.BD_EMAIL_RELAY_SECRET, zone: env.BD_NODE_DOMAIN.trim().toLowerCase(), isHosted: (address) => hostedHere({ id: '', address, signingKey: '', displayName: null, version: null }) });
 
