@@ -124,6 +124,19 @@ decisions.set(sess4, { ...approved(D, 'D1'), liveness_checks: [{ status: 'In Rev
 await webhook(sess4, 'Approved');
 ok('approved overall but liveness unsure: not signed', (await v.status(D)).state === 'failed');
 
+// 4b. Didit wants a person to look: not passed, deleted now, counts as the free retry.
+const E = 'ldn_eeeeeeeeeeeeeeeeeeeeeeeeee';
+await v.start(E, 'https://e.test');
+const sess4b = [...decisions.keys()].at(-1)!;
+decisions.set(sess4b, { ...approved(E, 'E1'), status: 'In Review' });
+await webhook(sess4b, 'In Review');
+const e1 = await v.status(E);
+ok('in review: not passed, nobody looks', e1.state === 'declined' && !e1.statementId && e1.retryLeft && e1.canStart);
+ok('in review: Didit session deleted', deleted.has(sess4b));
+decisions.set(sess4b, approved(E, 'E1'));
+await webhook(sess4b, 'Approved');
+ok('a late approval after review changes nothing', !(await v.status(E)).statementId);
+
 // 5. Removing it.
 await v.remove(A);
 ok('removed: public status says withdrawn', (await app.inject({ url: `/verify/status/${p.statement.id}` })).json().status === 'withdrawn');

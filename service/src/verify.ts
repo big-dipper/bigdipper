@@ -181,7 +181,14 @@ export function createVerify(o: {
     const tell = (text: string) => rec.address ? o.notify(nodeId, rec.address, text).catch((e) => o.log('could not tell the node', { nodeId, err: String(e) })) : Promise.resolve();
     const status = String(d.status || '').toLowerCase();
 
-    if (status === 'in review') { await finish(rec, session, 'review'); return; }
+    // Owner, Dec 25: a check never waits on a person. Nobody at Big Dipper looks at anyone's ID, and the photos don't
+    // sit at Didit: a check Didit can't settle by itself doesn't pass. It's deleted now, and the free retry is offered.
+    if (status === 'in review') {
+      await finish(rec, session, 'declined', 'We couldn’t verify your ID this time.');
+      await forget(session);
+      await tell('We couldn’t verify your ID this time, and the photos are deleted. You can try once more for free: Settings → Hosting → Verify my identity. Good light and the whole ID in the photo help.');
+      return;
+    }
     if (status === 'abandoned' || status === 'expired') { await finish(rec, session, 'abandoned'); await forget(session); return; }
     if (status === 'declined') {
       await finish(rec, session, 'declined', 'The checking service couldn’t confirm the ID and selfie match.');
