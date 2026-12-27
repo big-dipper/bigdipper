@@ -213,6 +213,11 @@ const p3 = await v.status(P, 'pay');
 ok('paid again: verified', p3.state === 'verified' && !!p3.statementId);
 ok('the payment is used once it verifies', p3.needsPayment && !p3.canStart);
 
+await v.openCheckout(P, 'https://p.test', 'cs_three');
+ok('an open checkout is remembered', (await v.openCheckout(P, 'https://p.test')) === 'cs_three');
+await v.addPayment(P, 'https://p.test', { id: 'cs_three', at: new Date().toISOString() });
+ok('and forgotten once it’s paid', (await v.openCheckout(P, 'https://p.test')) === null);
+
 didit.close();
 console.log(failed ? `\n${failed} failed` : '\nAll passed');
 process.exit(failed ? 1 : 0);

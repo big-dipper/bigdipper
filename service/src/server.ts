@@ -185,6 +185,12 @@ const service = createService({
       if (!verify) throw new ProtocolError(503, 'verify_off', 'Identity checks aren’t switched on at Big Dipper yet.');
       // Whether this node may start a check yet, and why not (the app shows the reason); and whether it pays first.
       const r = await verifyCaller(caller).then((x) => ({ plan: x.plan, why: null }), (e: ProtocolError) => ({ plan: 'included' as Plan, why: e.code }));
+      // Paid, but closed the page before coming back: ask Stripe about the checkout they opened.
+      const open = r.plan === 'pay' && billing ? await verify.openCheckout(caller.id, caller.address) : null;
+      if (open && billing) {
+        const p = await billing.verifyPaid(caller.id, open).catch(() => null);
+        if (p) await verify.addPayment(caller.id, caller.address, p);
+      }
       return { ...(await verify.status(caller.id, r.plan)), eligible: !r.why, notEligible: r.why, plan: r.plan, ...(r.plan === 'pay' && billing ? { price: billing.verifyPriceLabel } : {}) };
     },
     /** A node we don't host pays for one check, on Stripe's own page. */
@@ -192,7 +198,9 @@ const service = createService({
       const { v, plan } = await verifyCaller(caller);
       if (plan !== 'pay' || !billing) throw new ProtocolError(409, 'included', 'Your identity check is included with hosting.');
       if (!(await v.status(caller.id, plan)).needsPayment) throw new ProtocolError(409, 'already_paid', 'Your check is already paid for.');
-      return await billing.verifyCheckout(caller.id, caller.address, returnTo(caller, data.returnUrl)).catch(stripeErr);
+      const c = await billing.verifyCheckout(caller.id, caller.address, returnTo(caller, data.returnUrl)).catch(stripeErr);
+      await v.openCheckout(caller.id, caller.address, c.id);
+      return { url: c.url };
     },
     /** Back from Stripe: keep the payment, only if Stripe says it's this node's and paid. */
     async 'verify.confirm'({ caller, data }) {

@@ -181,14 +181,14 @@ export function createBilling(o: { verifyPrice?: VerifyPrice; notice?: Notice | 
     async verifyCheckout(nodeId: string, nodeAddress: string, returnUrl: string) {
       const p = o.verifyPrice ?? VERIFY_DEFAULT;
       const sep = returnUrl.includes('?') ? '&' : '?';
-      const s = await stripe<{ url: string }>('POST', '/checkout/sessions', {
+      const s = await stripe<{ id: string; url: string }>('POST', '/checkout/sessions', {
         mode: 'payment', managed_payments: { enabled: true }, client_reference_id: nodeId,
         line_items: { 0: { quantity: 1, price_data: { currency: 'usd', unit_amount: p.cents, product_data: { name: 'Identity check', description: 'One identity check by Big Dipper, with one free retry if it doesn’t go through.', tax_code: p.taxCode } } } },
         metadata: { nodeId, nodeAddress, kind: 'verify' },
         success_url: `${returnUrl}${sep}verify=paid&session={CHECKOUT_SESSION_ID}`,
         cancel_url: `${returnUrl}${sep}verify=cancelled`,
       });
-      return { url: s.url };
+      return { id: s.id, url: s.url };
     },
     /** A finished identity-check payment: only if it was this node's, for a check, and paid. */
     async verifyPaid(nodeId: string, sessionId: string) {

@@ -46,7 +46,7 @@ type Expect = { legalName: string; birthDate: string };
 type Check = { session: string; at: string; status: 'checking' | Final; reason?: string | null; expect?: Expect | null };
 /** A paid check (nodes we don't host): Stripe's checkout ID and when it was paid. */
 type Payment = { id: string; at: string };
-type NodeRec = { nodeId: string; address: string; checks: Check[]; statementId?: string | null; payments?: Payment[] };
+type NodeRec = { nodeId: string; address: string; checks: Check[]; statementId?: string | null; payments?: Payment[]; openCheckout?: string | null; openCheckoutAt?: string | null };
 /**
  * Who pays: 'included' with hosting, or 'pay' per check for nodes we don't host (owner, Dec 27).
  * A payment covers one check and its free retry: it's used up once a check after it verifies, or two don't go through.
@@ -164,7 +164,8 @@ export function createVerify(o: {
   /** A payment Stripe confirmed. The same checkout twice counts once. */
   async function addPayment(nodeId: string, address: string, p: Payment) {
     const rec = await nodeRec(nodeId, address);
-    if ((rec.payments ?? []).some((x) => x.id === p.id)) return;
+    if (rec.openCheckout === p.id) rec.openCheckout = null;
+    if ((rec.payments ?? []).some((x) => x.id === p.id)) { await o.store.putJson(keys.node(nodeId), rec); return; }
     rec.payments = [...(rec.payments ?? []), p].slice(-20);
     await o.store.putJson(keys.node(nodeId), rec);
     o.log('identity check paid', { nodeId });
@@ -334,6 +335,19 @@ export function createVerify(o: {
     status,
     start,
     addPayment,
+    /**
+     * The checkout a node opened last, so a payment still counts if they closed the page before Stripe sent them
+     * back: the next status check asks Stripe about it.
+     */
+    async openCheckout(nodeId: string, address: string, id?: string | null) {
+      const rec = await nodeRec(nodeId, address);
+      // Stripe's checkouts expire after a day: stop asking about one after that.
+      if (id === undefined) return rec.openCheckout && rec.openCheckoutAt && within(rec.openCheckoutAt, 25 / 24) ? rec.openCheckout : null;
+      rec.openCheckout = id;
+      rec.openCheckoutAt = new Date().toISOString();
+      await o.store.putJson(keys.node(nodeId), rec);
+      return id;
+    },
     onEvent,
     /** The node saved its statement: forget the values. */
     async collected(nodeId: string, id: string) {
