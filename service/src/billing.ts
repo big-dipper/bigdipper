@@ -10,6 +10,10 @@
  * Settings: STRIPE_SECRET_KEY, STRIPE_PRICE_ID. BD_TRIAL_DAYS (default 30). BD_BILLING_FROM (a date): nodes made
  * before billing existed count their trial from then.
  *
+ * Identity checks for Little Dippers we don't host (owner, Dec 27): a one-time payment per check, $5 by default.
+ * BD_VERIFY_PRICE_CENTS sets the price (500 = $5): change it on Render and it applies from the next deploy.
+ * BD_VERIFY_TAX_CODE is Stripe's tax category for it (default: software as a service, personal use).
+ *
  * Notices: BD_NOTICE (one or two sentences) and BD_NOTICE_URL (where to read more) go out with every plan check, which
  * every hosted node makes about twice a day; Home shows it until the owner dismisses it. This is how we give the 30 days'
  * notice the terms promise before a price or terms change: set it at least 30 days ahead. Clear it to stop.
@@ -31,7 +35,11 @@ export function billingFromEnv(env = process.env) {
   if (!key || !price) return null;
   const text = (env.BD_NOTICE || '').trim();
   const notice = text ? { id: crypto.createHash('sha256').update(text).digest('hex').slice(0, 12), text: text.slice(0, 500), url: (env.BD_NOTICE_URL || '').trim() || null } : null;
-  return createBilling({ notice, payUrl: `${(env.BD_PAY_URL || 'https://pay.thebigdipper.org').replace(/\/+$/, '')}/pay`, key, price, trialDays: Number(env.BD_TRIAL_DAYS || 30), billingFrom: env.BD_BILLING_FROM || '2026-12-22', graceDays: Number(env.BD_GRACE_DAYS || 14), priceLabel: env.BD_PRICE_LABEL || '$10 a month' });
+  // A typo here mustn't take the service down: anything that isn't a whole number of cents from 50 (Stripe's minimum) is $5.
+  let cents = Math.round(Number(env.BD_VERIFY_PRICE_CENTS || 500));
+  if (!Number.isFinite(cents) || cents < 50) { console.warn(`BD_VERIFY_PRICE_CENTS=${env.BD_VERIFY_PRICE_CENTS} isn’t a price in cents (50 or more); using 500`); cents = 500; }
+  const verifyPrice = { cents, taxCode: (env.BD_VERIFY_TAX_CODE || 'txcd_10103000').trim(), label: `$${cents % 100 ? (cents / 100).toFixed(2) : cents / 100}` };
+  return createBilling({ verifyPrice, notice, payUrl: `${(env.BD_PAY_URL || 'https://pay.thebigdipper.org').replace(/\/+$/, '')}/pay`, key, price, trialDays: Number(env.BD_TRIAL_DAYS || 30), billingFrom: env.BD_BILLING_FROM || '2026-12-22', graceDays: Number(env.BD_GRACE_DAYS || 14), priceLabel: env.BD_PRICE_LABEL || '$10 a month' });
 }
 
 /** Stripe's form encoding, nested keys included (metadata[nodeId]=…). */
@@ -46,7 +54,10 @@ function form(o: Record<string, unknown>, prefix = '', out = new URLSearchParams
 
 export type Notice = { id: string; text: string; url: string | null };
 
-export function createBilling(o: { notice?: Notice | null; payUrl: string; key: string; price: string; trialDays: number; billingFrom: string; graceDays: number; priceLabel: string }) {
+export type VerifyPrice = { cents: number; taxCode: string; label: string };
+const VERIFY_DEFAULT: VerifyPrice = { cents: 500, taxCode: 'txcd_10103000', label: '$5' };
+
+export function createBilling(o: { verifyPrice?: VerifyPrice; notice?: Notice | null; payUrl: string; key: string; price: string; trialDays: number; billingFrom: string; graceDays: number; priceLabel: string }) {
   async function stripe<T>(method: 'GET' | 'POST', path: string, body?: Record<string, unknown>): Promise<T> {
     const r = await fetch(`${API}${path}`, {
       method, headers: { authorization: `Bearer ${o.key}`, 'stripe-version': VERSION, ...(body ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) },
@@ -160,6 +171,31 @@ export function createBilling(o: { notice?: Notice | null; payUrl: string; key: 
       if (!/^cs_[A-Za-z0-9_]+$/.test(sessionId)) return { subscriptionId: null };
       const s = await stripe<{ client_reference_id: string | null; subscription: string | null; status: string }>('GET', `/checkout/sessions/${sessionId}`);
       return { subscriptionId: s.client_reference_id === nodeId && s.status === 'complete' ? s.subscription : null };
+    },
+    /** What one identity check costs a Little Dipper we don't host, as the owner sees it ("$5"). */
+    verifyPriceLabel: (o.verifyPrice ?? VERIFY_DEFAULT).label,
+    /**
+     * A one-time payment for one identity check, on Stripe's own page. A node we don't host can be at any address,
+     * so the pay window can't be shown inside it. Stripe sends them back with the checkout's ID.
+     */
+    async verifyCheckout(nodeId: string, nodeAddress: string, returnUrl: string) {
+      const p = o.verifyPrice ?? VERIFY_DEFAULT;
+      const sep = returnUrl.includes('?') ? '&' : '?';
+      const s = await stripe<{ url: string }>('POST', '/checkout/sessions', {
+        mode: 'payment', managed_payments: { enabled: true }, client_reference_id: nodeId,
+        line_items: { 0: { quantity: 1, price_data: { currency: 'usd', unit_amount: p.cents, product_data: { name: 'Identity check', description: 'One identity check by Big Dipper, with one free retry if it doesn’t go through.', tax_code: p.taxCode } } } },
+        metadata: { nodeId, nodeAddress, kind: 'verify' },
+        success_url: `${returnUrl}${sep}verify=paid&session={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${returnUrl}${sep}verify=cancelled`,
+      });
+      return { url: s.url };
+    },
+    /** A finished identity-check payment: only if it was this node's, for a check, and paid. */
+    async verifyPaid(nodeId: string, sessionId: string) {
+      if (!/^cs_[A-Za-z0-9_]+$/.test(sessionId)) return null;
+      const s = await stripe<{ id: string; client_reference_id: string | null; status: string; payment_status: string; metadata?: Record<string, string>; created: number }>('GET', `/checkout/sessions/${sessionId}`);
+      if (s.client_reference_id !== nodeId || s.metadata?.kind !== 'verify' || s.status !== 'complete' || s.payment_status !== 'paid') return null;
+      return { id: s.id, at: new Date(s.created * 1000).toISOString() };
     },
     /** Stripe's own page to change the card, see invoices or cancel. */
     async portal(nodeId: string, subscriptionId: string | undefined, returnUrl: string) {

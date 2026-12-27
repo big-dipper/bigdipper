@@ -38,7 +38,7 @@ import { backupStoreFromEnv, MAX_BACKUP_BYTES } from './backups.js';
 import { billingFromEnv } from './billing.js';
 import { payRoutes } from './pay.js';
 import { emailRelayRoutes } from './email.js';
-import { verifyFromEnv, verifyRoutes } from './verify.js';
+import { verifyFromEnv, verifyRoutes, type Plan } from './verify.js';
 import { Resolver } from 'node:dns/promises';
 import { ProtocolError } from './kit/protocol.js';
 import type { Caller } from './kit/service.js';
@@ -104,17 +104,22 @@ const stripeErr = (e: unknown) => {
 };
 
 /**
- * Verify my identity (verify.ts): for hosted nodes once their plan is paid (owner, Dec 23: not during the trial). One
- * check a year is included; a failed check gets one free retry. BD_VERIFY_ANY_NODE=1 lets any node in (sandbox only).
+ * Verify my identity (verify.ts), for any Little Dipper (owner, Dec 25 and 27: a Big Dipper service, separate from
+ * hosting). Hosted nodes: included once their plan is paid (owner, Dec 23: not during the trial).
+ * Every other node pays per check (billing.ts verifyCheckout). A failed check gets one free retry either way.
+ * BD_VERIFY_ANY_NODE=1 lets any node in for free (sandbox only).
  */
-async function verifyCaller(caller: Caller) {
+async function verifyCaller(caller: Caller): Promise<{ v: NonNullable<typeof verify>; plan: Plan }> {
   if (!verify) throw new ProtocolError(503, 'verify_off', 'Identity checks aren’t switched on at Big Dipper yet.');
-  if (env.BD_VERIFY_ANY_NODE === '1') return verify;
+  if (env.BD_VERIFY_ANY_NODE === '1') return { v: verify, plan: 'included' };
   const a = await hostedApp(caller);
-  if (!a) throw new ProtocolError(403, 'not_hosted', 'For now, identity checks are for Little Dippers that Big Dipper hosts.');
+  if (!a) {
+    if (!billing) throw new ProtocolError(503, 'verify_off', 'Paying for identity checks isn’t switched on at Big Dipper yet.');
+    return { v: verify, plan: 'pay' };
+  }
   const plan = billing ? await billing.status(caller.id, a.createdAt).catch(stripeErr) : null;
   if (plan?.state !== 'active') throw new ProtocolError(403, 'plan_not_started', 'You can verify your identity once your plan starts, after the free trial.');
-  return verify;
+  return { v: verify, plan: 'included' };
 }
 
 let verify: ReturnType<typeof verifyFromEnv> = null;
@@ -173,13 +178,29 @@ const service = createService({
     },
     async 'verify.start'({ caller, data }) {
       const expect = data.expect && typeof data.expect === 'object' ? data.expect as { legalName?: string; birthDate?: string } : null;
-      return await (await verifyCaller(caller)).start(caller.id, caller.address, data.returnTo ? String(data.returnTo) : null, expect);
+      const { v, plan } = await verifyCaller(caller);
+      return await v.start(caller.id, caller.address, data.returnTo ? String(data.returnTo) : null, expect, plan);
     },
     async 'verify.status'({ caller }) {
       if (!verify) throw new ProtocolError(503, 'verify_off', 'Identity checks aren’t switched on at Big Dipper yet.');
-      // Whether this node may start a check yet, and why not (the app shows the reason).
-      const why = await verifyCaller(caller).then(() => null, (e: ProtocolError) => e.code);
-      return { ...(await verify.status(caller.id)), eligible: !why, notEligible: why };
+      // Whether this node may start a check yet, and why not (the app shows the reason); and whether it pays first.
+      const r = await verifyCaller(caller).then((x) => ({ plan: x.plan, why: null }), (e: ProtocolError) => ({ plan: 'included' as Plan, why: e.code }));
+      return { ...(await verify.status(caller.id, r.plan)), eligible: !r.why, notEligible: r.why, plan: r.plan, ...(r.plan === 'pay' && billing ? { price: billing.verifyPriceLabel } : {}) };
+    },
+    /** A node we don't host pays for one check, on Stripe's own page. */
+    async 'verify.checkout'({ caller, data }) {
+      const { v, plan } = await verifyCaller(caller);
+      if (plan !== 'pay' || !billing) throw new ProtocolError(409, 'included', 'Your identity check is included with hosting.');
+      if (!(await v.status(caller.id, plan)).needsPayment) throw new ProtocolError(409, 'already_paid', 'Your check is already paid for.');
+      return await billing.verifyCheckout(caller.id, caller.address, returnTo(caller, data.returnUrl)).catch(stripeErr);
+    },
+    /** Back from Stripe: keep the payment, only if Stripe says it's this node's and paid. */
+    async 'verify.confirm'({ caller, data }) {
+      const { v, plan } = await verifyCaller(caller);
+      if (plan !== 'pay' || !billing) return { paid: false };
+      const p = await billing.verifyPaid(caller.id, String(data.sessionId || '')).catch(stripeErr);
+      if (p) await v.addPayment(caller.id, caller.address, p);
+      return { paid: !!p };
     },
     async 'verify.collected'({ caller, data }) {
       if (!verify) throw new ProtocolError(503, 'verify_off', 'Identity checks aren’t switched on at Big Dipper yet.');

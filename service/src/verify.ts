@@ -26,7 +26,8 @@
  *
  * Settings: DIDIT_API_KEY, DIDIT_WORKFLOW_ID, DIDIT_WEBHOOK_SECRET, BD_VERIFY_HASH_KEY (long and random; never
  * change it, or everyone could verify twice). Needs the R2 store. BD_VERIFY_ANY_NODE=1 lets any node try
- * (development and the sandbox only).
+ * (development and the sandbox only). BD_VERIFY_VALID_DAYS (default 365): how long a statement lasts before renewal
+ * is due. BD_VERIFY_RENEW_EARLY_DAYS (default 30): how early renewing opens.
  */
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
@@ -34,15 +35,23 @@ import { canonicalJson, newId, ProtocolError, sign, type Identity } from './kit/
 import type { BackupStore } from './backups.js';
 
 const DIDIT = 'https://verification.didit.me';
+/** How long a statement lasts before its renewal is due: BD_VERIFY_VALID_DAYS (policy not settled; owner, Dec 27). */
 const VALID_DAYS = 365;
 /** Renewing opens this many days before it's due. */
-const RENEW_EARLY_DAYS = 30;
+const RENEW_EARLY_DAYS = 30; // BD_VERIFY_RENEW_EARLY_DAYS
 
 type Final = 'verified' | 'declined' | 'review' | 'abandoned' | 'duplicate' | 'failed';
 /** What the profile says, to match the ID against. Only while the check is under way. */
 type Expect = { legalName: string; birthDate: string };
 type Check = { session: string; at: string; status: 'checking' | Final; reason?: string | null; expect?: Expect | null };
-type NodeRec = { nodeId: string; address: string; checks: Check[]; statementId?: string | null };
+/** A paid check (nodes we don't host): Stripe's checkout ID and when it was paid. */
+type Payment = { id: string; at: string };
+type NodeRec = { nodeId: string; address: string; checks: Check[]; statementId?: string | null; payments?: Payment[] };
+/**
+ * Who pays: 'included' with hosting, or 'pay' per check for nodes we don't host (owner, Dec 27).
+ * A payment covers one check and its free retry: it's used up once a check after it verifies, or two don't go through.
+ */
+export type Plan = 'included' | 'pay';
 type StatementRec = { id: string; nodeId: string; status: 'active' | 'replaced' | 'withdrawn'; issuedAt: string; renewalDue: string; vendor: 'didit'; vendorRef: string; person: string };
 type PersonRec = { nodeId: string; statementId: string; at: string };
 export type Statement = {
@@ -80,13 +89,17 @@ export function verifyFromEnv(o: { store: BackupStore | null; identity: Identity
   const hashKey = (env.BD_VERIFY_HASH_KEY || '').trim();
   if (!apiKey || !workflowId || !webhookSecret || !hashKey || !o.store) return null;
   if (hashKey.length < 32) throw new Error('BD_VERIFY_HASH_KEY must be at least 32 characters');
-  return createVerify({ ...o, store: o.store, apiKey, workflowId, webhookSecret, hashKey, didit: (env.DIDIT_URL || DIDIT).replace(/\/+$/, '') });
+  const days = (v: string | undefined, d: number) => { const n = Math.round(Number(v || d)); return Number.isFinite(n) && n > 0 ? n : d; };
+  return createVerify({ ...o, validDays: days(env.BD_VERIFY_VALID_DAYS, VALID_DAYS), renewEarlyDays: days(env.BD_VERIFY_RENEW_EARLY_DAYS, RENEW_EARLY_DAYS), store: o.store, apiKey, workflowId, webhookSecret, hashKey, didit: (env.DIDIT_URL || DIDIT).replace(/\/+$/, '') });
 }
 
 export function createVerify(o: {
+  validDays?: number; renewEarlyDays?: number;
   store: BackupStore; identity: Identity; address: string; apiKey: string; workflowId: string; webhookSecret: string; hashKey: string; didit: string;
   notify: (nodeId: string, address: string, text: string) => Promise<void>; log: (msg: string, extra?: object) => void;
 }) {
+  const validDays = o.validDays ?? VALID_DAYS;
+  const renewEarlyDays = o.renewEarlyDays ?? RENEW_EARLY_DAYS;
   const safe = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, '');
   const keys = {
     node: (id: string) => `verify/nodes/${safe(id)}.json`,
@@ -111,14 +124,26 @@ export function createVerify(o: {
   const within = (iso: string, days: number) => Date.now() - Date.parse(iso) < days * 86400_000;
 
   /** What the owner sees: where their verification stands. */
-  async function status(nodeId: string) {
+  /** The payment that still covers a check, if any. */
+  function credit(rec: NodeRec) {
+    const p = rec.payments?.at(-1);
+    if (!p) return null;
+    const after = rec.checks.filter((c) => c.at > p.at);
+    return after.some((c) => c.status === 'verified') || after.filter((c) => c.status === 'declined').length >= 2 ? null : p;
+  }
+
+  async function status(nodeId: string, plan: Plan = 'included') {
     const rec = await nodeRec(nodeId);
     const pending = await o.store.getJson<Pending>(keys.pending(nodeId));
     const st = rec.statementId ? await o.store.getJson<StatementRec>(keys.statement(rec.statementId)) : null;
     const last = rec.checks.at(-1) ?? null;
-    const declines = rec.checks.filter((c) => c.status === 'declined' && within(c.at, VALID_DAYS)).length;
+    const paid = plan === 'pay' ? credit(rec) : null;
+    // Paying: the retry belongs to the payment. Hosted: one free retry per check period.
+    const declines = plan === 'pay'
+      ? (paid ? rec.checks.filter((c) => c.status === 'declined' && c.at > paid.at).length : 0)
+      : rec.checks.filter((c) => c.status === 'declined' && within(c.at, validDays)).length;
     const current = st?.status === 'active' ? st : null;
-    const canRenew = !current || Date.parse(current.renewalDue) - Date.now() < RENEW_EARLY_DAYS * 86400_000;
+    const canRenew = !current || Date.parse(current.renewalDue) - Date.now() < renewEarlyDays * 86400_000;
     return {
       // Verified, then removed: back to the start.
       state: last?.status === 'verified' && !current ? 'none' : last?.status ?? 'none',
@@ -130,19 +155,31 @@ export function createVerify(o: {
       // One free retry after a failed check, for everyone.
       canStart: canRenew && declines < 2 && last?.status !== 'review',
       retryLeft: declines < 2,
+      // Nodes we don't host pay before a check starts. (A check under way was already paid for.)
+      needsPayment: plan === 'pay' && !paid && last?.status !== 'checking',
       ...(pending ? { pending } : {}),
     };
   }
 
+  /** A payment Stripe confirmed. The same checkout twice counts once. */
+  async function addPayment(nodeId: string, address: string, p: Payment) {
+    const rec = await nodeRec(nodeId, address);
+    if ((rec.payments ?? []).some((x) => x.id === p.id)) return;
+    rec.payments = [...(rec.payments ?? []), p].slice(-20);
+    await o.store.putJson(keys.node(nodeId), rec);
+    o.log('identity check paid', { nodeId });
+  }
+
   /** A Didit session for this node. Asking again before finishing gets the same one back (Didit reuses it). */
-  async function start(nodeId: string, address: string, returnTo?: string | null, expect?: Partial<Expect> | null) {
+  async function start(nodeId: string, address: string, returnTo?: string | null, expect?: Partial<Expect> | null, plan: Plan = 'included') {
     if (!expect) throw new ProtocolError(426, 'update_needed', 'Update your Little Dipper to verify your identity.');
     const want = { legalName: String(expect.legalName ?? '').trim().slice(0, 300), birthDate: String(expect.birthDate ?? '') };
     if (!nameWords(want.legalName).length || !/^\d{4}-\d{2}-\d{2}$/.test(want.birthDate)) throw new ProtocolError(400, 'profile_needed', 'Add your legal name and full date of birth to your profile first: your ID has to match them.');
-    const s = await status(nodeId);
+    const s = await status(nodeId, plan);
+    if (s.needsPayment) throw new ProtocolError(402, 'payment_needed', 'Pay for the check first.');
     if (s.state === 'review') throw new ProtocolError(409, 'in_review', 'A person at the checking service is looking at your last check. We’ll write when it’s done.');
     if (!s.retryLeft) throw new ProtocolError(429, 'retry_used', 'Your free retry is used. Write to support@thebigdipper.org and we’ll sort it out with you.');
-    if (!s.canStart) throw new ProtocolError(409, 'already_verified', `You’re verified until ${s.renewalDue?.slice(0, 10)}. You can renew from a month before.`);
+    if (!s.canStart) throw new ProtocolError(409, 'already_verified', `You’re verified until ${s.renewalDue?.slice(0, 10)}. You can renew from ${renewEarlyDays} days before.`);
     // Back to the node when they're on one device; to our "go back to your computer" page when they scanned a code.
     const callback = returnTo && returnTo.startsWith(`${address}/`) ? returnTo : `${o.address}/verify/back`;
     const body = { workflow_id: o.workflowId, vendor_data: nodeId, callback, metadata: { nodeId, address } };
@@ -210,14 +247,14 @@ export function createVerify(o: {
     if (status === 'in review') {
       await finish(rec, session, 'declined', 'We couldn’t verify your ID this time.');
       await forget(session);
-      await tell('We couldn’t verify your ID this time, and the photos are deleted. You can try once more for free: Settings → Hosting → Verify my identity. Good light and the whole ID in the photo help.');
+      await tell('We couldn’t verify your ID this time, and the photos are deleted. You can try once more for free: Settings → Identity. Good light and the whole ID in the photo help.');
       return;
     }
     if (status === 'abandoned' || status === 'expired') { await finish(rec, session, 'abandoned'); await forget(session); return; }
     if (status === 'declined') {
       await finish(rec, session, 'declined', 'The checking service couldn’t confirm the ID and selfie match.');
       await forget(session);
-      await tell('Your identity check didn’t go through. You can try once more for free: Settings → Hosting → Verify my identity. Good light and the whole ID in the photo help.');
+      await tell('Your identity check didn’t go through. You can try once more for free: Settings → Identity. Good light and the whole ID in the photo help.');
       return;
     }
     if (status !== 'approved') return;
@@ -244,7 +281,7 @@ export function createVerify(o: {
       const what = off.join(' and ');
       await finish(rec, session, 'declined', `Your ID doesn’t match the ${what} in your profile, so we didn’t verify it.`);
       await forget(session);
-      await tell(`Your ID doesn’t match the ${what} in your profile, so we didn’t verify it, and the photos are deleted. Fix your profile so it says exactly what your ID says, then try once more for free: Settings → Hosting → Verify my identity.`);
+      await tell(`Your ID doesn’t match the ${what} in your profile, so we didn’t verify it, and the photos are deleted. Fix your profile so it says exactly what your ID says, then try once more for free: Settings → Identity.`);
       return;
     }
 
@@ -273,7 +310,7 @@ export function createVerify(o: {
     }
     const statement: Statement = {
       type: 'bigdipper.identity', version: 1, id, issuer: o.identity.id, issuerAddress: o.address, subject: nodeId,
-      issuedAt: now.toISOString(), renewalDue: new Date(now.getTime() + VALID_DAYS * 86400_000).toISOString(),
+      issuedAt: now.toISOString(), renewalDue: new Date(now.getTime() + validDays * 86400_000).toISOString(),
       checked: { by: 'Didit', what: ['id_document', 'liveness', 'face_match'] }, facts, status: `${o.address}/verify/status/${id}`,
     };
     const signature = sign(o.identity.privateKey, statement);
@@ -296,6 +333,7 @@ export function createVerify(o: {
   return {
     status,
     start,
+    addPayment,
     onEvent,
     /** The node saved its statement: forget the values. */
     async collected(nodeId: string, id: string) {
@@ -496,7 +534,7 @@ li b{display:block;font-weight:600}li span.why{display:block;color:#9c957f;font-
   const st = await fetch('/verify/status/' + encodeURIComponent(s.id), { cache: 'no-store' }).then((r) => r.ok ? r.json() : null).catch(() => null);
   if (!st) return fail('Big Dipper couldn’t say whether it still stands', 'Try again in a minute.');
   if (st.status !== 'active') return fail('The owner withdrew this statement', 'Big Dipper no longer stands by it.');
-  if (st.renewalOverdue) { step('warn', 'Big Dipper still stands by it, but its yearly renewal is overdue', 'Renewal was due ' + new Date(st.renewalDue).toLocaleDateString() + '.'); $('verdict').textContent = 'Verified, renewal overdue.'; return; }
+  if (st.renewalOverdue) { step('warn', 'Big Dipper still stands by it, but its renewal is overdue', 'Renewal was due ' + new Date(st.renewalDue).toLocaleDateString() + '.'); $('verdict').textContent = 'Verified, renewal overdue.'; return; }
   step('ok', 'Big Dipper still stands by it', 'Renewal due ' + new Date(st.renewalDue).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) + '.');
   $('verdict').textContent = '✓ Verified by Big Dipper';
 })();

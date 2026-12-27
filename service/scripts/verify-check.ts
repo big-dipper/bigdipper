@@ -180,6 +180,39 @@ ok('after removal the ID can verify on the other node', (await v.status(B)).stat
 ok('unknown statement: 404', (await app.inject({ url: '/verify/status/vst_nope' })).statusCode === 404);
 ok('the finish page answers', (await app.inject({ url: '/verify/back' })).body.includes('go back to it'));
 
+// 6. A node we don't host pays per check (owner, Dec 27). A payment covers one check and its free retry.
+const P = 'ldn_pppppppppppppppppppppppppp';
+const paidAt = () => new Date(Date.now() - 1000).toISOString();
+ok('not paid: asked to pay', (await v.status(P, 'pay')).needsPayment === true);
+ok('not paid: the check won’t start', (await v.start(P, 'https://p.test', null, J, 'pay').catch((e) => e.code)) === 'payment_needed');
+ok('hosted nodes never pay', (await v.status(P)).needsPayment === false);
+await v.addPayment(P, 'https://p.test', { id: 'cs_one', at: paidAt() });
+await v.addPayment(P, 'https://p.test', { id: 'cs_one', at: paidAt() });
+ok('the same checkout counts once', JSON.parse(mem.get('verify/nodes/ldn_pppppppppppppppppppppppppp.json')!).payments.length === 1);
+ok('paid: no longer asked', (await v.status(P, 'pay')).needsPayment === false);
+const decline = async () => {
+  await v.start(P, 'https://p.test', null, J, 'pay');
+  const s = [...decisions.keys()].at(-1)!;
+  decisions.set(s, { status: 'Declined', vendor_data: P });
+  await webhook(s, 'Declined');
+};
+await decline();
+const p1 = await v.status(P, 'pay');
+ok('paid, one miss: the free retry is covered', p1.state === 'declined' && p1.retryLeft && !p1.needsPayment && p1.canStart);
+await decline();
+const p2 = await v.status(P, 'pay');
+ok('paid, two misses: pay again for a fresh check and retry', p2.needsPayment && p2.retryLeft);
+await new Promise((r) => setTimeout(r, 20));
+await v.addPayment(P, 'https://p.test', { id: 'cs_two', at: new Date().toISOString() });
+await new Promise((r) => setTimeout(r, 20));
+await v.start(P, 'https://p.test', null, J, 'pay');
+const sess6 = [...decisions.keys()].at(-1)!;
+decisions.set(sess6, approved(P, 'P1'));
+await webhook(sess6, 'Approved');
+const p3 = await v.status(P, 'pay');
+ok('paid again: verified', p3.state === 'verified' && !!p3.statementId);
+ok('the payment is used once it verifies', p3.needsPayment && !p3.canStart);
+
 didit.close();
 console.log(failed ? `\n${failed} failed` : '\nAll passed');
 process.exit(failed ? 1 : 0);
