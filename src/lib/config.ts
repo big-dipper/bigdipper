@@ -21,7 +21,7 @@ export const BACKUP_PARTNER = 'Cloudflare';
 /** Where people write to us about the terms, privacy, refunds or anything else (Cloudflare Email Routing forwards it). */
 export const CONTACT_EMAIL = 'support@thebigdipper.org';
 /** The terms, privacy and refund pages: when they last changed. */
-export const LEGAL_UPDATED = 'December 25, 2026';
+export const LEGAL_UPDATED = 'December 26, 2026';
 /** Hosting: how long after a missed payment before a Little Dipper pauses, and how long it stays paused before its
  *  computer is removed (its last sealed copy is kept a year after that). Big Dipper's service enforces the first. */
 export const GRACE_DAYS = 14;

@@ -7,7 +7,9 @@
  *   1. The node asks (capability verify.start). We make a Didit session and hand back Didit's own page. The person
  *      photographs their ID and takes a selfie there: images never reach the node or Big Dipper.
  *   2. Didit tells us the result (POST /verify/didit, signed by Didit). We don't trust the webhook's copy: we fetch the
- *      decision ourselves, check every part passed, and sign a statement.
+ *      decision ourselves, check every part passed, check the ID says what the profile says, and sign a statement.
+ *      The node sends its profile's legal name and birth date with verify.start (owner, Dec 26: if the ID can't be
+ *      matched to the profile, no statement). We hold them only until the result is in.
  *   3. The node collects it (verify.status, then verify.collected) and we forget the personal parts. We delete the
  *      Didit session at once, which deletes its images, selfie and face template.
  *
@@ -15,7 +17,8 @@
  * fact on its own ("over 21" without a name). The node keeps the salts and values.
  *
  * What Big Dipper keeps, in the store (R2) under verify/:
- *   nodes/<nodeId>       the node's checks: when, how they ended, its current statement's id
+ *   nodes/<nodeId>       the node's checks: when, how they ended, its current statement's id; while a check is under
+ *                        way, the profile's legal name and birth date to match against, deleted when it ends
  *   statements/<id>      a statement's status (active, replaced, withdrawn) and dates: no name, no birth date
  *   people/<hash>        one person, one verified identity: a keyed hash (HMAC) of the document's country and number,
  *                        which node it's on, and the statement's id. Keyed so nobody can guess numbers to find someone.
@@ -36,7 +39,9 @@ const VALID_DAYS = 365;
 const RENEW_EARLY_DAYS = 30;
 
 type Final = 'verified' | 'declined' | 'review' | 'abandoned' | 'duplicate' | 'failed';
-type Check = { session: string; at: string; status: 'checking' | Final; reason?: string | null };
+/** What the profile says, to match the ID against. Only while the check is under way. */
+type Expect = { legalName: string; birthDate: string };
+type Check = { session: string; at: string; status: 'checking' | Final; reason?: string | null; expect?: Expect | null };
 type NodeRec = { nodeId: string; address: string; checks: Check[]; statementId?: string | null };
 type StatementRec = { id: string; nodeId: string; status: 'active' | 'replaced' | 'withdrawn'; issuedAt: string; renewalDue: string; vendor: 'didit'; vendorRef: string; person: string };
 type PersonRec = { nodeId: string; statementId: string; at: string };
@@ -51,6 +56,20 @@ type Pending = { statement: Statement; signature: string; disclosures: Disclosur
 
 /** Plain words for each fact, in the order they're shown. */
 export const FACTS = ['person', 'legalName', 'birthDate', 'over18', 'over21', 'documentCountry'] as const;
+
+/**
+ * Names compare the way people write them: capitals, accents, punctuation and spacing don't count, and a missing
+ * middle name is fine. Anything else is a mismatch, nicknames and initials included. The same rule as the node's
+ * (little-dipper server/src/verification.ts) and the check page's.
+ */
+const nameWords = (v: string) => v.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').filter(Boolean);
+export function namesMatch(profile: string, onId: string) {
+  const p = nameWords(profile), d = nameWords(onId);
+  if (!p.length || !d.length || p[0] !== d[0] || p.at(-1) !== d.at(-1)) return false;
+  let i = 0;
+  for (const w of d) if (w === p[i]) i++;
+  return i === p.length;
+}
 
 export const factDigest = (salt: string, name: string, value: unknown) => crypto.createHash('sha256').update(canonicalJson([salt, name, value])).digest('base64url');
 
@@ -116,7 +135,10 @@ export function createVerify(o: {
   }
 
   /** A Didit session for this node. Asking again before finishing gets the same one back (Didit reuses it). */
-  async function start(nodeId: string, address: string, returnTo?: string | null) {
+  async function start(nodeId: string, address: string, returnTo?: string | null, expect?: Partial<Expect> | null) {
+    if (!expect) throw new ProtocolError(426, 'update_needed', 'Update your Little Dipper to verify your identity.');
+    const want = { legalName: String(expect.legalName ?? '').trim().slice(0, 300), birthDate: String(expect.birthDate ?? '') };
+    if (!nameWords(want.legalName).length || !/^\d{4}-\d{2}-\d{2}$/.test(want.birthDate)) throw new ProtocolError(400, 'profile_needed', 'Add your legal name and full date of birth to your profile first: your ID has to match them.');
     const s = await status(nodeId);
     if (s.state === 'review') throw new ProtocolError(409, 'in_review', 'A person at the checking service is looking at your last check. We’ll write when it’s done.');
     if (!s.retryLeft) throw new ProtocolError(429, 'retry_used', 'Your free retry is used. Write to support@thebigdipper.org and we’ll sort it out with you.');
@@ -136,7 +158,8 @@ export function createVerify(o: {
       r = await didit<Made>('POST', '/v3/session/', body);
     }
     rec.address = address;
-    if (!rec.checks.some((c) => c.session === r.session_id)) rec.checks.push({ session: r.session_id, at: new Date().toISOString(), status: 'checking' });
+    const c = rec.checks.find((x) => x.session === r.session_id);
+    if (c) c.expect = want; else rec.checks.push({ session: r.session_id, at: new Date().toISOString(), status: 'checking', expect: want });
     rec.checks = rec.checks.slice(-20);
     await o.store.putJson(keys.node(nodeId), rec);
     o.log('identity check started', { nodeId, reused: !!r.reused });
@@ -145,7 +168,8 @@ export function createVerify(o: {
 
   async function finish(rec: NodeRec, session: string, status: Final, reason: string | null = null) {
     const c = rec.checks.find((x) => x.session === session);
-    if (c) { c.status = status; c.reason = reason; } else rec.checks.push({ session, at: new Date().toISOString(), status, reason });
+    // The profile's name and birth date go as soon as the check ends, however it ends.
+    if (c) { c.status = status; c.reason = reason; c.expect = null; } else rec.checks.push({ session, at: new Date().toISOString(), status, reason });
     await o.store.putJson(keys.node(rec.nodeId), rec);
   }
   /** Deleting the session deletes its images, selfie, video and face template at Didit. */
@@ -208,6 +232,19 @@ export function createVerify(o: {
       o.log('approved session missing a check or a field; not signed', { session, ok, name: !!name, dob: !!dob, number: !!number });
       await finish(rec, session, 'failed', 'The check finished without everything we need. Write to support@thebigdipper.org and we’ll look into it.');
       await forget(session);
+      return;
+    }
+
+    // The ID has to say what the profile says, or there's no statement (owner, Dec 26). Counts as a failed check, so
+    // the free retry covers fixing a typo in the profile.
+    const want = rec.checks.find((c) => c.session === session)?.expect;
+    const off = !want ? ['the profile'] : [...(namesMatch(want.legalName, name) ? [] : ['legal name']), ...(want.birthDate === dob ? [] : ['date of birth'])];
+    if (off.length) {
+      o.log('ID doesn’t match the profile; not signed', { session, nodeId, off });
+      const what = off.join(' and ');
+      await finish(rec, session, 'declined', `Your ID doesn’t match the ${what} in your profile, so we didn’t verify it.`);
+      await forget(session);
+      await tell(`Your ID doesn’t match the ${what} in your profile, so we didn’t verify it, and the photos are deleted. Fix your profile so it says exactly what your ID says, then try once more for free: Settings → Hosting → Verify my identity.`);
       return;
     }
 

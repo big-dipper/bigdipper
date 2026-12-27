@@ -66,9 +66,16 @@ const approved = (nodeId: string, number = 'X1234567', dob = '1990-04-02') => ({
   liveness_checks: [{ status: 'Approved', score: 95 }], face_matches: [{ status: 'Approved', score: 96 }], decision_trace: { checks_not_passed: [] },
 });
 
+const J = { legalName: 'Jane Smith', birthDate: '1990-04-02' };
+
+// 0. The node has to say what its profile says.
+ok('a node that sends no profile is asked to update', (await v.start('ldn_zzzzzzzzzzzzzzzzzzzzzzzzzz', 'https://z.test').catch((e) => e.code)) === 'update_needed');
+ok('no legal name in the profile: not started', (await v.start('ldn_zzzzzzzzzzzzzzzzzzzzzzzzzz', 'https://z.test', null, { legalName: ' ', birthDate: '1990-04-02' }).catch((e) => e.code)) === 'profile_needed');
+ok('a birth year alone isn’t enough', (await v.start('ldn_zzzzzzzzzzzzzzzzzzzzzzzzzz', 'https://z.test', null, { legalName: 'Jane Smith', birthDate: '1990' }).catch((e) => e.code)) === 'profile_needed');
+
 // 1. A clean pass.
 const A = 'ldn_aaaaaaaaaaaaaaaaaaaaaaaaaa';
-const s1 = await v.start(A, 'https://jane.test');
+const s1 = await v.start(A, 'https://jane.test', null, J);
 ok('start gives Didit’s page', s1.url.startsWith('https://verify.didit.me/session/'));
 const sess1 = [...decisions.keys()].at(-1)!;
 ok('status: checking', (await v.status(A)).state === 'checking');
@@ -93,12 +100,12 @@ ok('public status: nothing personal', !/Jane|1990|X1234567|ldn_a/.test(pub.body)
 await v.collected(A, p.statement.id);
 ok('collected: values forgotten', !(await v.status(A) as { pending?: unknown }).pending);
 ok('no ID number stored anywhere', ![...mem.values()].some((x) => x.includes('X1234567') || x.includes('Jane')));
-let err = await v.start(A, 'https://jane.test').catch((e) => e.code);
+let err = await v.start(A, 'https://jane.test', null, J).catch((e) => e.code);
 ok('can’t check again until renewal', err === 'already_verified');
 
 // 2. The same ID on another node.
 const B = 'ldn_bbbbbbbbbbbbbbbbbbbbbbbbbb';
-await v.start(B, 'https://other.test');
+await v.start(B, 'https://other.test', null, J);
 const sess2 = [...decisions.keys()].at(-1)!;
 decisions.set(sess2, approved(B, 'x-1234-567'));
 await webhook(sess2, 'Approved');
@@ -107,18 +114,18 @@ ok('same ID on a second node: refused', (await v.status(B)).state === 'duplicate
 // 3. A failure, then the free retry, then no more.
 const C = 'ldn_cccccccccccccccccccccccccc';
 for (const [i, want] of [[1, 'declined'], [2, 'declined']] as const) {
-  await v.start(C, 'https://c.test');
+  await v.start(C, 'https://c.test', null, J);
   const s = [...decisions.keys()].at(-1)!;
   decisions.set(s, { ...approved(C, 'Z9'), status: 'Declined', face_matches: [{ status: 'Declined' }] });
   await webhook(s, 'Declined');
   ok(`check ${i}: ${want}`, (await v.status(C)).state === want);
 }
-err = await v.start(C, 'https://c.test').catch((e) => e.code);
+err = await v.start(C, 'https://c.test', null, J).catch((e) => e.code);
 ok('after the free retry: write to support', err === 'retry_used');
 
 // 4. Approved, but a part didn't pass: not signed.
 const D = 'ldn_dddddddddddddddddddddddddd';
-await v.start(D, 'https://d.test');
+await v.start(D, 'https://d.test', null, J);
 const sess4 = [...decisions.keys()].at(-1)!;
 decisions.set(sess4, { ...approved(D, 'D1'), liveness_checks: [{ status: 'In Review' }] });
 await webhook(sess4, 'Approved');
@@ -126,7 +133,7 @@ ok('approved overall but liveness unsure: not signed', (await v.status(D)).state
 
 // 4b. Didit wants a person to look: not passed, deleted now, counts as the free retry.
 const E = 'ldn_eeeeeeeeeeeeeeeeeeeeeeeeee';
-await v.start(E, 'https://e.test');
+await v.start(E, 'https://e.test', null, J);
 const sess4b = [...decisions.keys()].at(-1)!;
 decisions.set(sess4b, { ...approved(E, 'E1'), status: 'In Review' });
 await webhook(sess4b, 'In Review');
@@ -137,10 +144,35 @@ decisions.set(sess4b, approved(E, 'E1'));
 await webhook(sess4b, 'Approved');
 ok('a late approval after review changes nothing', !(await v.status(E)).statementId);
 
+// 4c. The ID passes but doesn't match the profile: no statement (owner, Dec 26).
+const F = 'ldn_ffffffffffffffffffffffffff';
+await v.start(F, 'https://f.test', null, { legalName: 'Janet Smith', birthDate: '1990-04-02' });
+const sess4c = [...decisions.keys()].at(-1)!;
+decisions.set(sess4c, approved(F, 'F1'));
+await webhook(sess4c, 'Approved');
+const f1 = await v.status(F);
+ok('name doesn’t match: not signed', f1.state === 'declined' && !f1.statementId && !(f1 as { pending?: unknown }).pending && /legal name/.test(f1.reason || ''));
+ok('name doesn’t match: Didit session deleted', deleted.has(sess4c));
+ok('name doesn’t match: free retry left', f1.retryLeft && f1.canStart);
+ok('the profile’s name is forgotten when the check ends', ![...mem.values()].some((x) => x.includes('Janet')));
+await v.start(F, 'https://f.test', null, { legalName: 'jane  smith', birthDate: '1990-04-03' });
+const sess4d = [...decisions.keys()].at(-1)!;
+decisions.set(sess4d, approved(F, 'F1'));
+await webhook(sess4d, 'Approved');
+const f2 = await v.status(F);
+ok('birth date doesn’t match: not signed', f2.state === 'declined' && !f2.statementId && /date of birth/.test(f2.reason || '') && !/legal name/.test(f2.reason || ''));
+ok('two misses use up the free retry', !f2.retryLeft);
+const G = 'ldn_gggggggggggggggggggggggggg';
+await v.start(G, 'https://g.test', null, J);
+const sess4e = [...decisions.keys()].at(-1)!;
+decisions.set(sess4e, approved(G, 'F1'));
+await webhook(sess4e, 'Approved');
+ok('a mismatched check didn’t claim the ID: it verifies elsewhere', (await v.status(G)).state === 'verified');
+
 // 5. Removing it.
 await v.remove(A);
 ok('removed: public status says withdrawn', (await app.inject({ url: `/verify/status/${p.statement.id}` })).json().status === 'withdrawn');
-await v.start(B, 'https://other.test');
+await v.start(B, 'https://other.test', null, J);
 const sess5 = [...decisions.keys()].at(-1)!;
 decisions.set(sess5, approved(B));
 await webhook(sess5, 'Approved');

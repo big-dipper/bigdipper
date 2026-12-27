@@ -172,7 +172,8 @@ const service = createService({
       return await b.billing.portal(caller.id, String(data.subscriptionId || '') || undefined, returnTo(caller, data.returnUrl)).catch(stripeErr);
     },
     async 'verify.start'({ caller, data }) {
-      return await (await verifyCaller(caller)).start(caller.id, caller.address, data.returnTo ? String(data.returnTo) : null);
+      const expect = data.expect && typeof data.expect === 'object' ? data.expect as { legalName?: string; birthDate?: string } : null;
+      return await (await verifyCaller(caller)).start(caller.id, caller.address, data.returnTo ? String(data.returnTo) : null, expect);
     },
     async 'verify.status'({ caller }) {
       if (!verify) throw new ProtocolError(503, 'verify_off', 'Identity checks aren’t switched on at Big Dipper yet.');
