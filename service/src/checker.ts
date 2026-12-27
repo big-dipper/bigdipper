@@ -77,6 +77,9 @@ li b{display:block;font-weight:600}li span.why{display:block;color:#9c957f;font-
 .verdict{font-size:1.15rem;font-weight:600;margin:1.2rem 0 .3rem}code{font-size:.78rem;word-break:break-all;color:#9c957f}
 .claims{padding-left:1.1rem;color:#cfc7b3;margin:.4rem 0}.claims li{display:list-item;background:none;padding:.15rem 0;border-radius:0}
 form{display:flex;gap:.5rem;margin:1rem 0;flex-wrap:wrap}input{flex:1;min-width:14rem;font:inherit;padding:.55rem .9rem;border-radius:999px;border:1px solid #3a3f5c;background:#161a30;color:#f1ead8}
+details.tech{margin:1.8rem 0 .5rem;border-top:1px solid #2a2f4a;padding-top:1rem}details.tech summary{cursor:pointer;font-weight:600;color:#f1ead8}
+.tech h3{font-size:.9rem;margin:1.1rem 0 .3rem;color:#f1ead8}.tech pre{background:#161a30;border-radius:10px;padding:.7rem .9rem;overflow-x:auto;font-size:.76rem;line-height:1.45;color:#cfc7b3;margin:.3rem 0;white-space:pre-wrap;word-break:break-all}
+.tech .fact{background:#161a30;border-radius:10px;padding:.6rem .9rem;margin:.4rem 0;font-size:.8rem}.tech .fact b{color:#f1ead8}.tech .fact div{word-break:break-all;color:#9c957f}.tech .fact .m{color:#7fd1a8}.tech .fact .x{color:#e88a7c}
 button{font:inherit;font-weight:600;padding:.55rem 1.1rem;border-radius:999px;border:0;background:#f3c46b;color:#0d1020;cursor:pointer}
 [hidden]{display:none!important}
 .fp{font-family:ui-monospace,monospace;font-size:.85rem;color:#f1ead8;letter-spacing:.02em}
@@ -88,7 +91,7 @@ button{font:inherit;font-weight:600;padding:.55rem 1.1rem;border-radius:999px;bo
 <div class="facts" id="facts"></div>
 <ol id="steps"></ol>
 <h2>What this means</h2>
-<p>Big Dipper checked this person once, through an ID checking company:</p>
+<p id="means">Big Dipper checked this person through an ID verification company:</p>
 <ul class="claims">
 <li>A government ID, and a selfie to show they were really holding it. Every part had to pass.${see('all-parts')}</li>
 <li>The ID had to say the same legal name and date of birth as their profile.${see('matches-profile')}</li>
@@ -100,6 +103,16 @@ button{font:inherit;font-weight:600;padding:.55rem 1.1rem;border-radius:999px;bo
 <h2>Big Dipper’s key</h2>
 <p class="muted">The signature was checked against this key. Compare its fingerprint with the one published at <a href="${cfg.keysUrl}">${cfg.keysUrl.replace(/^https?:\/\//, '')}</a> and in Big Dipper’s code.${cfg.standalone ? '' : ' For the strongest check, use <a href="https://thebigdipper.org/check">thebigdipper.org/check</a>: its copy of the key is built into the site, not served by this service.'}</p>
 <p class="fp" id="fp"></p>
+<details class="tech" id="tech" hidden><summary>Technical details</summary>
+<p class="muted">What this page received and checked, for anyone who wants to check it another way. Signatures are Ed25519 over the canonical JSON (keys sorted, no spaces) of what’s signed. Each fact’s hash is base64url(SHA-256(canonical JSON of [salt, fact, value])).</p>
+<h3>Facts</h3><p class="muted">Each fact the owner shows comes with its salt, so you can recompute its hash. Hidden facts show only the hash Big Dipper signed.</p><div id="tfacts"></div>
+<h3>Statement Big Dipper signed</h3><pre id="tstatement"></pre>
+<h3>Big Dipper’s signature</h3><pre id="tsig"></pre>
+<h3>Key it was checked with</h3><pre id="tkey"></pre>
+<h3>This Little Dipper’s answer to our one-time code</h3><pre id="tproof"></pre>
+<h3>This Little Dipper’s signature on it</h3><pre id="tproofsig"></pre>
+<p class="muted">This Little Dipper’s key, from <span id="tdescurl"></span></p><pre id="tnodekey"></pre>
+</details>
 <p class="muted"><a href="https://thebigdipper.org">thebigdipper.org</a></p>
 </main>
 <script>
@@ -147,6 +160,14 @@ button{font:inherit;font-weight:600;padding:.55rem 1.1rem;border-radius:999px;bo
     ]);
   } catch (e) { return fail('We couldn’t reach this Little Dipper', String(e.message || e)); }
   const s = j.statement;
+  {
+    const put = (id, v) => { $(id).textContent = typeof v === 'string' ? v : JSON.stringify(v, null, 2); };
+    put('tstatement', s); put('tsig', String(j.signature || '')); put('tproof', j.proof || {}); put('tproofsig', String(j.proofSignature || ''));
+    put('tnodekey', String(desc.signingKey || '')); put('tdescurl', node + '/.well-known/little-dipper');
+    const k = CFG.keys.find((x) => x.id === s.issuer);
+    put('tkey', k ? k.id + '\\n' + k.publicKey : 'None of Big Dipper’s keys has the ID ' + s.issuer);
+    $('tech').hidden = false;
+  }
   const nodeKeyId = await idOf(desc.signingKey);
   const proofOk = j.proof && j.proof.challenge === challenge && new URL(j.proof.address).origin === node && j.proof.nodeId === nodeKeyId && await sigOk(desc.signingKey, j.proof, j.proofSignature);
   if (!proofOk) return fail('This page didn’t prove it’s the Little Dipper the statement is about', 'We sent it a one-time code to sign with its own key, and the answer didn’t check out. A copy of someone else’s statement fails here.');
@@ -158,16 +179,33 @@ button{font:inherit;font-weight:600;padding:.55rem 1.1rem;border-radius:999px;bo
   if (key.compromised) return fail('This statement was signed with a key Big Dipper no longer trusts', 'That key was retired after a security problem. The owner can verify again for free.');
   if (key.until && s.issuedAt > key.until) return fail('This statement was signed after its key was retired', 'Big Dipper stopped using that key on ' + new Date(key.until).toLocaleDateString() + '.');
   if (key !== CFG.keys[0]) $('fp').textContent = await fpOf(key.publicKey) + ' (a retired key, still good for what it signed)';
+  {
+    // Who checked comes from the signed statement, so an older statement keeps naming the company that checked it.
+    const by = String(s.checked.by || ''), site = { Didit: 'https://didit.me' }[by], m = $('means');
+    m.textContent = 'On ' + new Date(s.issuedAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }) + ', Big Dipper checked this person through ';
+    if (site) { const a = document.createElement('a'); a.href = site; a.rel = 'noopener'; a.textContent = by; m.append(a); } else m.append(by || 'an ID verification company');
+    m.append(by ? ', an ID verification company:' : ':');
+  }
   step('ok', 'Big Dipper signed this statement', 'Checked ' + new Date(s.issuedAt).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) + ' through ' + s.checked.by + ': ' + (s.checked.what || []).map((w) => ({ id_document: 'a government ID', liveness: 'a live selfie', face_match: 'the selfie matched to the ID photo' })[w] || w).join(', ') + '.');
   if (s.subject !== nodeKeyId) return fail('The statement is about a different Little Dipper', 'Big Dipper signed it for ' + s.subject + ', not for this one.');
   step('ok', 'It’s about this Little Dipper', 'The statement names this Little Dipper’s key, and nobody else’s.');
 
   // 3. Each fact shown is the one signed.
   const shown = Object.entries(j.disclosures || {});
-  for (const [k, d] of shown) {
-    const digest = b64url(await sha(enc(canon([d.salt, k, d.value]))));
-    if (s.facts[k] !== digest) return fail('A fact was changed', LABELS[k] + ' isn’t what Big Dipper signed.');
+  let changed = '';
+  for (const [k, signed] of Object.entries(s.facts || {})) {
+    const d = (j.disclosures || {})[k], box = document.createElement('div'), line = (cls, t) => { const e = document.createElement('div'); if (cls) e.className = cls; e.textContent = t; box.append(e); };
+    box.className = 'fact'; const h = document.createElement('b'); h.textContent = k + (d ? '' : ' (hidden)'); box.append(h);
+    if (d) {
+      const digest = b64url(await sha(enc(canon([d.salt, k, d.value]))));
+      line('', 'value: ' + JSON.stringify(d.value)); line('', 'salt: ' + d.salt); line('', 'recomputed: ' + digest);
+      line('', 'signed: ' + signed); line(digest === signed ? 'm' : 'x', digest === signed ? '✓ match' : '✗ different');
+      if (digest !== signed && !changed) changed = k;
+    } else line('', 'signed: ' + signed);
+    $('tfacts').append(box);
   }
+  for (const [k] of shown) if (!(k in (s.facts || {})) && !changed) changed = k;
+  if (changed) return fail('A fact was changed', (LABELS[changed] || changed) + ' isn’t what Big Dipper signed.');
   if (!shown.length) return fail('No facts shown', 'The owner hasn’t chosen any facts to show.');
   step('ok', 'Each fact matches what Big Dipper signed', shown.length + ' shown. Facts the owner keeps private stay hidden, and can’t be worked out from the statement.');
   for (const [k, d] of shown) { const t = document.createElement('span'); t.textContent = '✓ ' + factText(k, d.value); $('facts').append(t); }
