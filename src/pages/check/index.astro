@@ -1,0 +1,13 @@
+---
+/**
+ * The identity checker, built into the site with Big Dipper's keys pinned (src/lib/keys.ts): the copy to trust most.
+ * The same page the service serves at /verify/check (service/src/checker.ts).
+ */
+import { pathToFileURL } from 'node:url';
+import { checkerHtml, claimLinks } from '../../../service/src/checker';
+import { BD_ISSUER, BD_KEYS } from '../../lib/keys';
+const code = claimLinks(process.env.RENDER_GIT_COMMIT, pathToFileURL(`${process.cwd()}/service/src/`));
+const html = checkerHtml({ keys: BD_KEYS, issuers: [BD_ISSUER], code, keysUrl: 'https://thebigdipper.org/keys', standalone: true }).replace(/^<!doctype html>/i, '');
+---
+<!doctype html>
+<Fragment set:html={html} />

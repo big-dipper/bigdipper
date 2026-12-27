@@ -1,0 +1,49 @@
+---
+/** Big Dipper's signing keys: what they sign, where they're published, and how they're replaced. */
+import Base from '../layouts/Base.astro';
+import { fingerprint } from '../../service/src/checker';
+import { BD_ISSUER, BD_KEYS } from '../lib/keys';
+import { CONTACT_EMAIL } from '../lib/config';
+const keys = BD_KEYS.map((k, i) => ({ ...k, fp: fingerprint(k.publicKey), current: i === 0 }));
+---
+<Base title="Keys · Big Dipper" description="Big Dipper's signing keys, their fingerprints, and how they're replaced.">
+  <div class="narrow hero" style="padding-bottom: 0">
+    <div class="kicker">Keys</div>
+    <h1 style="font-size: clamp(34px, 5vw, 48px)">The key behind every checkmark</h1>
+    <p>When Big Dipper verifies someone's identity, it signs a statement with this key. Anyone can check that signature, in their own browser, at <a href="/check">thebigdipper.org/check</a>.</p>
+  </div>
+
+  <div class="narrow prose">
+    {keys.map((k) => (
+      <div style="border: 1px solid var(--line, #3a3f5c); border-radius: 16px; padding: 16px 20px; margin: 16px 0">
+        <p style="margin: 0 0 6px"><strong>{k.current ? 'Current key' : k.compromised ? 'Retired after a security problem: statements it signed no longer count' : 'Retired key: still good for statements it signed before it retired'}</strong></p>
+        <p style="margin: 4px 0">Fingerprint (SHA-256)</p>
+        <p style="font-family: ui-monospace, monospace; font-size: 15px; margin: 0 0 10px; word-break: break-word">{k.fp}</p>
+        <p style="margin: 4px 0; font-size: 14px">ID <code>{k.id}</code></p>
+        <p style="margin: 4px 0; font-size: 14px; word-break: break-all">Public key (Ed25519) <code>{k.publicKey}</code></p>
+        {k.until && <p style="margin: 4px 0; font-size: 14px">Retired {k.until.slice(0, 10)}</p>}
+      </div>
+    ))}
+
+    <h2>Where it's published</h2>
+    <p>The same key appears in several places, kept separately, so no single one can be quietly swapped:</p>
+    <ul>
+      <li>This page.</li>
+      <li>The checker at <a href="/check">thebigdipper.org/check</a>, which has the key built in. It doesn't ask Big Dipper's service which key to trust.</li>
+      <li>Big Dipper's service, at <a href={`${BD_ISSUER}/verify/keys`}>{BD_ISSUER.replace(/^https:\/\//, '')}/verify/keys</a> and on the “Check it yourself” page it serves.</li>
+      <li>The public code, in <a href="https://github.com/big-dipper/bigdipper/blob/main/src/lib/keys.ts">src/lib/keys.ts</a>, where every change is a public commit.</li>
+    </ul>
+    <p>If any two of these ever disagree, don't trust the checkmark, and please tell us at <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.</p>
+
+    <h2>How the key is replaced</h2>
+    <ul>
+      <li><strong>Planned changes are announced first.</strong> A new key is listed here and in the code at least 30 days before Big Dipper signs anything with it.</li>
+      <li><strong>Old statements keep working.</strong> A retired key stays listed, with the date it retired. Statements it signed before then still check out until their renewal is due.</li>
+      <li><strong>If a key is ever exposed,</strong> we stop using it at once and mark it here and in the checker. Every statement it signed stops checking out, and the people affected can verify again for free. We'll say what happened.</li>
+      <li><strong>Every change is public:</strong> a commit to the code, and a note on this page.</li>
+    </ul>
+
+    <h2>What the key signs</h2>
+    <p>Only identity statements, and Big Dipper's own messages to Little Dippers. A statement holds a salted digest of each fact (a real person, legal name, date of birth, over 18, over 21, the country of the ID), so its owner can show one fact without the others. The statement names the one Little Dipper it's about, and that Little Dipper must prove it holds its own key before any checker believes it.</p>
+  </div>
+</Base>
