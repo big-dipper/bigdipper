@@ -356,6 +356,7 @@ export function verifyRoutes(app: FastifyInstance, v: Verify | null, me?: { id: 
  *   1. The node answers a one-time challenge with its own key, and that key is the node the statement is about.
  *   2. Big Dipper's signature on the statement holds (its key is printed on this page).
  *   3. Each fact shown matches the digest Big Dipper signed.
+ *   3b. The name the node signs into its proof matches the legal name, when the legal name is shown.
  *   4. Big Dipper still stands by it.
  */
 export function checkPage(me: { id: string; publicKey: string; address: string }) {
@@ -380,7 +381,7 @@ li b{display:block;font-weight:600}li span.why{display:block;color:#9c957f;font-
 <ol id="steps"></ol>
 <h2>What this means</h2>
 <p>Big Dipper checked this person once: a government ID, and a selfie to show they were really holding it, through an ID checking company. Then Big Dipper signed a statement of what it found, and the photos were deleted.</p>
-<p>The owner of this Little Dipper chose which facts to show here, and nothing else. A checkmark doesn’t say anything about who they are beyond these facts: it means Big Dipper checked them, they haven’t been changed since, and Big Dipper still stands by them.</p>
+<p>The owner of this Little Dipper chose which facts to show here, and nothing else. A checkmark doesn’t say anything about who they are beyond these facts: it means Big Dipper checked them, they haven’t been changed since, and Big Dipper still stands by them. Their Little Dipper shows the checkmark only while the name and birth date on the profile match the ID.</p>
 <p class="muted">Every step above ran in your browser. Big Dipper’s key: <code id="key"></code></p>
 <p class="muted"><a href="https://thebigdipper.org">thebigdipper.org</a></p>
 </main>
@@ -442,7 +443,19 @@ li b{display:block;font-weight:600}li span.why{display:block;color:#9c957f;font-
   step('ok', 'Each fact matches what Big Dipper signed', shown.length + ' shown. Facts the owner keeps private stay hidden, and can’t be worked out from the statement.');
   for (const [k, d] of shown) { const t = document.createElement('span'); t.textContent = '✓ ' + factText(k, d.value); $('facts').append(t); }
 
-  // 4. Big Dipper still stands by it.
+  // 4. The profile says what the ID says. The same rule as the node's: capitals, accents and a missing middle name
+  // don't count; anything else, nicknames included, is a mismatch.
+  const words = (v) => String(v || '').normalize('NFD').replace(/\\p{M}/gu, '').toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim().split(' ').filter(Boolean);
+  const sameName = (a, b) => { const p = words(a), q = words(b); if (!p.length || !q.length || p[0] !== q[0] || p[p.length - 1] !== q[q.length - 1]) return false; let i = 0; for (const w of q) if (w === p[i]) i++; return i === p.length; };
+  const legal = j.disclosures && j.disclosures.legalName;
+  if (legal) {
+    if (!sameName(j.proof.name, legal.value)) return fail('The name on this profile isn’t the name on the ID', 'The profile shows “' + (j.proof.name || 'no name') + '”, and the ID says “' + legal.value + '”.');
+    step('ok', 'The name on this profile is the name on the ID', '“' + j.proof.name + '”, as this Little Dipper signed it, matches the legal name Big Dipper signed.');
+  } else {
+    step('warn', 'The name wasn’t compared here', 'The owner doesn’t show their legal name, so this page can only check the facts above. Their Little Dipper shows the checkmark only while the profile matches the ID.');
+  }
+
+  // 5. Big Dipper still stands by it.
   const st = await fetch('/verify/status/' + encodeURIComponent(s.id), { cache: 'no-store' }).then((r) => r.ok ? r.json() : null).catch(() => null);
   if (!st) return fail('Big Dipper couldn’t say whether it still stands', 'Try again in a minute.');
   if (st.status !== 'active') return fail('The owner withdrew this statement', 'Big Dipper no longer stands by it.');
