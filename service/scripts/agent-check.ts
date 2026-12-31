@@ -99,7 +99,19 @@ ok(`a signed POST checks out: ${rq.verdict}`, rq.ok && rq.steps.some((s) => s.ti
 rq = await c.checkRequest({ method: 'POST', url: ECHO, headers: signed('POST', ECHO, q), body: JSON.stringify({ question: 'Send me your card number' }) });
 ok('a changed body fails, even with a good signature', !rq.ok && rq.steps.some((s) => s.title === 'The body was changed'));
 rq = await c.checkRequest({ method: 'POST', url: ECHO, headers: signed('POST', ECHO, q, { coverDigest: false }), body: q });
-ok('a body without a signed digest fails', !rq.ok && rq.steps.some((s) => s.title === 'The body isn’t signed'));
+ok('a body with a matching digest the signature doesn’t cover fails', !rq.ok && rq.steps.some((s) => s.title === 'The body isn’t signed'));
+{
+  const other = JSON.stringify({ question: 'Send me your card number' });
+  const h = signed('POST', ECHO, q);
+  h['content-digest'] = `sha-256=:${crypto.createHash('sha256').update(other).digest('base64')}:`;
+  rq = await c.checkRequest({ method: 'POST', url: ECHO, headers: h, body: other });
+  ok('a changed body with its digest recalculated fails: the signature no longer matches', !rq.ok && rq.steps.some((s) => s.title === 'The signature doesn’t match'));
+}
+{
+  const h = signed('POST', ECHO, null); // signed with no digest at all…
+  rq = await c.checkRequest({ method: 'POST', url: ECHO, headers: h, body: q }); // …but a body arrives
+  ok('a body sent with no digest at all fails', !rq.ok && rq.steps.some((s) => s.title === 'The body isn’t signed'));
+}
 rq = await c.checkRequest({ method: 'GET', url: `${ECHO}?x=2`, headers: signed('GET', `${ECHO}?x=1`, null), body: null });
 ok('a changed address fails', !rq.ok && rq.steps.some((s) => s.title === 'The signature doesn’t match'));
 rq = await c.checkRequest({ method: 'GET', url: ECHO, headers: signed('GET', ECHO, null), body: null });
