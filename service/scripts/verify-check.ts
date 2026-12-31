@@ -97,6 +97,8 @@ ok('a repeated webhook changes nothing', (await webhook(sess1, 'Approved')).stat
 const pub = await app.inject({ url: `/verify/status/${p.statement.id}` });
 ok('public status: active', pub.json().status === 'active');
 ok('public status: nothing personal', !/Jane|1990|X1234567|ldn_a/.test(pub.body));
+ok('no name sent: the one name for agent ID is the name on the ID', p.disclosures.name?.value === 'Jane Smith');
+{ const { signature, ...body } = pub.json(); ok('public status is signed by Big Dipper, so a node can hand it on', checkSig(identity.publicKey, body, signature) && Date.parse(body.validUntil) > Date.now()); }
 await v.collected(A, p.statement.id);
 ok('collected: values forgotten', !(await v.status(A) as { pending?: unknown }).pending);
 ok('no ID number stored anywhere', ![...mem.values()].some((x) => x.includes('X1234567') || x.includes('Jane')));

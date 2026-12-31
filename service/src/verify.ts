@@ -34,6 +34,7 @@ import type { FastifyInstance } from 'fastify';
 import { canonicalJson, newId, ProtocolError, sign, type Identity } from './kit/protocol.js';
 import type { BackupStore } from './backups.js';
 import { checkerHtml, claimLinks, fingerprint, type IssuerKey } from './checker.js';
+import { agentCheck, guardedFetch } from './agentCheck.js';
 
 const DIDIT = 'https://verification.didit.me';
 /** How long a statement lasts before its renewal is due: BD_VERIFY_VALID_DAYS (policy not settled; owner, Dec 27). */
@@ -43,7 +44,7 @@ const RENEW_EARLY_DAYS = 30; // BD_VERIFY_RENEW_EARLY_DAYS
 
 type Final = 'verified' | 'declined' | 'review' | 'abandoned' | 'duplicate' | 'failed';
 /** What the profile says, to match the ID against. Only while the check is under way. */
-type Expect = { legalName: string; birthDate: string };
+type Expect = { legalName: string; birthDate: string; name?: string | null };
 type Check = { session: string; at: string; status: 'checking' | Final; reason?: string | null; expect?: Expect | null };
 /** A paid check (nodes we don't host): Stripe's checkout ID and when it was paid. */
 type Payment = { id: string; at: string };
@@ -65,7 +66,7 @@ export type Disclosures = Record<string, { salt: string; value: unknown }>;
 type Pending = { statement: Statement; signature: string; disclosures: Disclosures };
 
 /** Plain words for each fact, in the order they're shown. */
-export const FACTS = ['person', 'legalName', 'birthDate', 'over18', 'over21', 'documentCountry'] as const;
+export const FACTS = ['person', 'name', 'legalName', 'birthDate', 'over18', 'over21', 'documentCountry'] as const;
 
 /**
  * Names compare the way people write them: capitals, accents, punctuation and spacing don't count, and a missing
@@ -175,7 +176,7 @@ export function createVerify(o: {
   /** A Didit session for this node. Asking again before finishing gets the same one back (Didit reuses it). */
   async function start(nodeId: string, address: string, returnTo?: string | null, expect?: Partial<Expect> | null, plan: Plan = 'included') {
     if (!expect) throw new ProtocolError(426, 'update_needed', 'Update your Little Dipper to verify your identity.');
-    const want = { legalName: String(expect.legalName ?? '').trim().slice(0, 300), birthDate: String(expect.birthDate ?? '') };
+    const want: Expect = { legalName: String(expect.legalName ?? '').trim().slice(0, 300), birthDate: String(expect.birthDate ?? ''), name: String(expect.name ?? '').trim().slice(0, 300) || null };
     if (!nameWords(want.legalName).length || !/^\d{4}-\d{2}-\d{2}$/.test(want.birthDate)) throw new ProtocolError(400, 'profile_needed', 'Add your legal name and full date of birth to your profile first: your ID has to match them.');
     const s = await status(nodeId, plan);
     if (s.needsPayment) throw new ProtocolError(402, 'payment_needed', 'Pay for the check first.');
@@ -305,7 +306,9 @@ export function createVerify(o: {
 
     const now = new Date();
     const id = newId('vst');
-    const values: Record<(typeof FACTS)[number], unknown> = { person: true, legalName: name, birthDate: dob, over18: age(dob) >= 18, over21: age(dob) >= 21, documentCountry: country || null };
+    // The one name an agent ID shows (owner, Dec 31): the name they go by, if it matches the ID, otherwise the ID's.
+    const oneName = want?.name && namesMatch(want.name, name) ? want.name : name;
+    const values: Record<(typeof FACTS)[number], unknown> = { person: true, name: oneName, legalName: name, birthDate: dob, over18: age(dob) >= 18, over21: age(dob) >= 21, documentCountry: country || null };
     const disclosures: Disclosures = {};
     const facts: Record<string, string> = {};
     // claim: signed
@@ -380,7 +383,9 @@ export function createVerify(o: {
     async publicStatus(id: string) {
       const st = await o.store.getJson<StatementRec>(keys.statement(id));
       if (!st) return null;
-      return { id: st.id, issuer: o.identity.id, status: st.status, issuedAt: st.issuedAt, renewalDue: st.renewalDue, renewalOverdue: Date.parse(st.renewalDue) < Date.now() };
+      // Signed, and good for a day: a node can fetch it and hand it on with its proof, so Big Dipper never learns who checks.
+      const body = { type: 'bigdipper.status', id: st.id, issuer: o.identity.id, status: st.status, issuedAt: st.issuedAt, renewalDue: st.renewalDue, renewalOverdue: Date.parse(st.renewalDue) < Date.now(), at: new Date().toISOString(), validUntil: new Date(Date.now() + 86400_000).toISOString() };
+      return { ...body, signature: sign(o.identity.privateKey, body) };
     },
     /** Didit's webhook signature (X-Signature-V2): HMAC-SHA256 over the body's canonical JSON, within 5 minutes. */
     signedByDidit(raw: string, headers: Record<string, unknown>) {
@@ -422,6 +427,28 @@ export function verifyRoutes(app: FastifyInstance, v: Verify | null, me?: { id: 
     // "Check it yourself", linked from a profile's checkmark. The page does the checking, in the visitor's browser.
     const html = checkerHtml({ keys, issuers: [me.address], code: claimLinks(process.env.RENDER_GIT_COMMIT), keysUrl: 'https://thebigdipper.org/keys' });
     app.get('/verify/check', async (_req, reply) => reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').header('referrer-policy', 'no-referrer').send(html));
+
+    // Agent ID: this service checks agent IDs, so a Little Dipper may create free accounts here, and the echo answers.
+    app.get('/.well-known/agent-id', async (_req, reply) => reply.header('access-control-allow-origin', '*').send({ version: 1, checks: ['web-bot-auth'] }));
+    // The echo: send a signed request here and see what arrived and every check, pass or fail. It keeps nothing.
+    const checker = agentCheck({ keys, issuers: [me.address], fetch: guardedFetch(process.env.BD_ECHO_ALLOW_LOCAL === '1') });
+    app.register(async (scope) => {
+      scope.removeAllContentTypeParsers();
+      scope.addContentTypeParser('*', { parseAs: 'buffer', bodyLimit: 64 * 1024 }, (_req, body, done) => done(null, body));
+      scope.all('/agent/echo', async (req, reply) => {
+        reply.header('cache-control', 'no-store').header('access-control-allow-origin', '*');
+        const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+        const url = `${proto}://${req.headers.host}${req.url}`;
+        const headers = Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, Array.isArray(v) ? v.join(', ') : String(v ?? '')]));
+        const body = Buffer.isBuffer(req.body) ? new Uint8Array(req.body) : null;
+        const r = await checker.checkRequest({ method: req.method, url, headers, body });
+        const result = { verdict: r.verdict, ok: r.ok, purpose: r.purpose, assistant: r.assistant, steps: r.steps, received: { method: req.method, url, headers: Object.fromEntries(['signature-agent', 'signature-input', 'signature', 'agent-purpose', 'agent-assistant', 'agent-id', 'content-digest', 'user-agent'].filter((h) => headers[h]).map((h) => [h, headers[h]])) }, signatureBase: r.signatureBase ?? null };
+        const wantsHtml = /text\/html/.test(String(req.headers.accept || '')) && !/json/.test(String(req.headers.accept || ''));
+        if (!wantsHtml) return result;
+        const esc = (x: unknown) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+        return reply.type('text/html; charset=utf-8').send(page('Agent ID echo', `<h1>${esc(r.verdict || 'Not signed')}</h1>${r.steps.map((x) => `<p>${x.state === 'ok' ? '✓' : x.state === 'warn' ? '!' : '✕'} ${esc(x.title)}${x.why ? `<br><small>${esc(x.why)}</small>` : ''}</p>`).join('')}<p><small>Send a request signed with an agent ID here to see it checked. Nothing is kept.</small></p>`));
+      });
+    });
     // The keys, for anyone (or any program) to compare.
     app.get('/verify/keys', async (_req, reply) => {
       reply.header('access-control-allow-origin', '*');

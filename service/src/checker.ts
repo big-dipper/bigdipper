@@ -17,6 +17,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { COUNTRY_A2 } from './countries.js';
+import { AGENT_CHECK_JS } from './agentCheck.js';
 
 /** One of Big Dipper's signing keys. A retired key still checks statements it signed before `until`. */
 export type IssuerKey = { id: string; publicKey: string; from?: string | null; until?: string | null; compromised?: boolean };
@@ -87,10 +88,18 @@ button{font:inherit;font-weight:600;padding:.55rem 1.1rem;border-radius:999px;bo
 <h1>Check a verified identity</h1>
 <p id="who" class="muted">Checking…</p>
 <form id="ask" hidden><input id="addr" placeholder="jane.mylittledipper.org" aria-label="A Little Dipper’s address" autocomplete="off"><button>Check</button></form>
+<form id="askreq" hidden style="display:grid;gap:.5rem"><textarea id="rawreq" rows="10" aria-label="The request" placeholder="POST https://example.com/ask&#10;Signature-Agent: &quot;https://jane.mylittledipper.org&quot;&#10;Signature-Input: sig1=(…)&#10;Signature: sig1=:…:&#10;…&#10;&#10;{&quot;the&quot;: &quot;body&quot;}" style="font:13px/1.4 ui-monospace,monospace;padding:.7rem .9rem;border-radius:14px;border:1px solid #3a3f5c;background:#161a30;color:#f1ead8"></textarea><button style="justify-self:start">Check this request</button></form>
+<p id="modes" class="muted" hidden><a href="#request" id="toreq">Check a signed request instead</a></p>
 <div class="verdict" id="verdict"></div>
 <div class="facts" id="facts"></div>
 <ol id="steps"></ol>
-<h2>What this means</h2>
+<section id="agentmeans" hidden><h2>What this means</h2>
+<p>An AI assistant sent this for the person named above. Their Little Dipper (their own personal data server) vouched for it, and only for what they allow their assistant to do. Anything with money, contracts, sensitive details or that’s hard to undo, their assistant has to ask them first.</p>
+<p id="agentverified">Big Dipper checked this person once, through an ID verification company: a government ID, a live selfie, and the selfie matched to the ID photo. Big Dipper signs only the facts it checked, and the person chooses which ones their assistant shows.</p>
+<p class="muted">Every step above ran in your browser. <a href="https://thebigdipper.org/agents">How agent IDs work</a></p>
+<p class="muted"><a href="https://thebigdipper.org/start">Get an agent ID for your own assistant →</a></p>
+</section>
+<section id="idmeans"><h2>What this means</h2>
 <p id="means">Big Dipper checked this person through an ID verification company:</p>
 <ul class="claims">
 <li>A government ID, and a selfie to show they were really holding it. Every part had to pass.${see('all-parts')}</li>
@@ -99,7 +108,7 @@ button{font:inherit;font-weight:600;padding:.55rem 1.1rem;border-radius:999px;bo
 <li>The photos were deleted as soon as the result was in.${see('photos-deleted')}</li>
 </ul>
 <p>The owner of this Little Dipper chose which facts to show here, and nothing else. A checkmark says nothing about who they are beyond these facts: it means Big Dipper checked them, they haven’t been changed since, and Big Dipper still stands by them. Their Little Dipper shows the checkmark only while the name and birth date on the profile match the ID.</p>
-<p class="muted">Every step above ran in your browser.${see('in-browser')}</p>
+<p class="muted">Every step above ran in your browser.${see('in-browser')}</p></section>
 <h2>Big Dipper’s key</h2>
 <p class="muted">The signature was checked against this key. Compare its fingerprint with the one published at <a href="${cfg.keysUrl}">${cfg.keysUrl.replace(/^https?:\/\//, '')}</a> and in Big Dipper’s code.${cfg.standalone ? '' : ' For the strongest check, use <a href="https://thebigdipper.org/check">thebigdipper.org/check</a>: its copy of the key is built into the site, not served by this service.'}</p>
 <p class="fp" id="fp"></p>
@@ -111,11 +120,13 @@ button{font:inherit;font-weight:600;padding:.55rem 1.1rem;border-radius:999px;bo
 <h3>Key it was checked with</h3><pre id="tkey"></pre>
 <h3>This Little Dipper’s answer to our one-time code</h3><pre id="tproof"></pre>
 <h3>This Little Dipper’s signature on it</h3><pre id="tproofsig"></pre>
+<div id="tagent" hidden><h3>The agent ID this Little Dipper sent</h3><pre id="tvouch"></pre><h3>Signature base (RFC 9421)</h3><pre id="tbase"></pre></div>
 <p class="muted">This Little Dipper’s key, from <span id="tdescurl"></span></p><pre id="tnodekey"></pre>
 </details>
 <p class="muted"><a href="https://thebigdipper.org">thebigdipper.org</a></p>
 </main>
 <script>
+${AGENT_CHECK_JS}
 (async () => {
   const CFG = ${json};
   const $ = (id) => document.getElementById(id);
@@ -136,15 +147,64 @@ button{font:inherit;font-weight:600;padding:.55rem 1.1rem;border-radius:999px;bo
   const sigOk = async (keyB64, payload, sigB64) => { try { const k = await crypto.subtle.importKey('spki', unb64(keyB64), { name: 'Ed25519' }, false, ['verify']); return await crypto.subtle.verify({ name: 'Ed25519' }, k, unb64(sigB64), enc(canon(payload))); } catch { return false; } };
   const day = (v) => { const [y, m, d] = String(v).split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }); };
   const country = (c) => { const a2 = CFG.countries[String(c || '').toUpperCase()]; try { return a2 ? new Intl.DisplayNames([navigator.language || 'en'], { type: 'region' }).of(a2) : c; } catch { return c; } };
-  const LABELS = { person: 'A real person', legalName: 'Legal name', birthDate: 'Date of birth', over18: 'Over 18', over21: 'Over 21', documentCountry: 'ID issued by' };
+  const LABELS = { person: 'A real person', name: 'Name', legalName: 'Legal name', birthDate: 'Date of birth', over18: 'Over 18', over21: 'Over 21', documentCountry: 'ID issued by' };
   const factText = (k, v) => typeof v === 'boolean' ? (v ? LABELS[k] : 'Not ' + LABELS[k].toLowerCase()) : LABELS[k] + ': ' + (k === 'birthDate' ? day(v) : k === 'documentCountry' ? country(v) : v);
   $('fp').textContent = await fpOf(CFG.keys[0].publicKey);
+
+  // ── Agent ID: a link from a message (#agent=), or a signed request pasted in (#request) ──
+  const agentHash = decodeURIComponent((location.hash.match(/agent=([^&]+)/) || [])[1] || '');
+  const wantsReq = location.hash === '#request';
+  if (agentHash || wantsReq) {
+    document.title = 'Check an agent ID · Big Dipper';
+    document.querySelector('h1').textContent = wantsReq ? 'Check a signed request' : 'Check an agent ID';
+    $('idmeans').hidden = true;
+    const checker = makeAgentCheck({ subtle: crypto.subtle, fetch: (u, o) => fetch(u, o), keys: CFG.keys, issuers: CFG.issuers });
+    const show = (r) => {
+      for (const x of r.steps) step(x.state, x.title, x.why);
+      $('verdict').textContent = r.verdict;
+      const v = r.vouch;
+      if (v && r.ok) {
+        const chip = (t) => { const e = document.createElement('span'); e.textContent = t; $('facts').append(e); };
+        chip('For: ' + (checker.PURPOSES[v.purpose] || v.purpose));
+        chip('Sent by ' + v.assistant);
+        if (v.recipient) chip((v.kind === 'request' ? 'To ' : 'Sent to ') + v.recipient);
+        chip(new Date(v.createdAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }));
+        if (v.shown && r.verified) { if (v.shown.over21 === true) chip('✓ Over 21'); else if (v.shown.over18 === true) chip('✓ Over 18'); if (v.shown.birthDate) chip('✓ Born ' + day(v.shown.birthDate)); if (v.shown.documentCountry) chip('✓ ID issued by ' + country(v.shown.documentCountry)); }
+        if (v.summary) $('who').textContent = '“' + v.summary + '”';
+        $('agentverified').hidden = !r.verified;
+      }
+      $('agentmeans').hidden = false;
+      if (v) { $('tvouch').textContent = JSON.stringify(v, null, 2); $('tagent').hidden = false; $('tech').hidden = false; }
+      if (r.signatureBase) { $('tbase').textContent = r.signatureBase; $('tagent').hidden = false; $('tech').hidden = false; }
+      for (const f of r.facts || []) { const b = document.createElement('div'); b.className = 'fact'; b.innerHTML = ''; const h = document.createElement('b'); h.textContent = f.fact; b.append(h); for (const t of ['value: ' + JSON.stringify(f.value), 'salt: ' + f.salt, 'recomputed: ' + f.recomputed, 'signed: ' + f.signed]) { const d = document.createElement('div'); d.textContent = t; b.append(d); } const m = document.createElement('div'); m.className = f.match ? 'm' : 'x'; m.textContent = f.match ? '✓ match' : '✗ different'; b.append(m); $('tfacts').append(b); }
+    };
+    if (agentHash) {
+      $('who').textContent = agentHash.split('/')[0];
+      show(await checker.checkVouch(agentHash));
+      return;
+    }
+    $('who').textContent = 'Paste a request your site received: the first line is the method and the full address, then the headers, a blank line, and the body.';
+    $('askreq').hidden = false;
+    $('askreq').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      steps.textContent = ''; $('facts').textContent = ''; $('tfacts').textContent = ''; $('verdict').textContent = 'Checking…';
+      const text = $('rawreq').value.replace(/\\r/g, '');
+      const cut = text.indexOf('\\n\\n');
+      const head = (cut < 0 ? text : text.slice(0, cut)).split('\\n').filter((l) => l.trim());
+      const body = cut < 0 ? null : text.slice(cut + 2);
+      const [method, url] = (head.shift() || '').trim().split(/ +/);
+      const headers = {};
+      for (const l of head) { const i = l.indexOf(':'); if (i > 0) headers[l.slice(0, i).trim().toLowerCase()] = l.slice(i + 1).trim(); }
+      show(await checker.checkRequest({ method, url, headers, body: body && body.length ? body : null }));
+    });
+    return;
+  }
 
   let node = '';
   try { const raw = decodeURIComponent((location.hash.match(/node=([^&]+)/) || [])[1] || ''); node = new URL(/^https?:\\/\\//.test(raw) ? raw : 'https://' + raw).origin; } catch {}
   if (!/^https:\\/\\//.test(node) && !/^http:\\/\\/(localhost|127\\.0\\.0\\.1)(:\\d+)?$/.test(node)) {
     $('who').textContent = 'Enter the address of a Little Dipper with a verified identity, or open this page from the “Check it yourself” link on its profile.';
-    $('ask').hidden = false;
+    $('ask').hidden = false; $('modes').hidden = false; $('toreq').addEventListener('click', () => setTimeout(() => location.reload(), 0));
     $('ask').addEventListener('submit', (e) => { e.preventDefault(); location.hash = 'node=' + encodeURIComponent($('addr').value.trim()); location.reload(); });
     return;
   }

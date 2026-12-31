@@ -1,0 +1,43 @@
+---
+/** Agent IDs: what a site receives from an assistant sent by a Little Dipper, and how to check it. */
+import Base from '../layouts/Base.astro';
+import { BD_ISSUER } from '../lib/keys';
+---
+<Base title="Agent IDs · Big Dipper" description="How to check that an AI assistant was sent by a real, verified person, and what it's allowed to do.">
+  <div class="narrow hero" style="padding-bottom: 0">
+    <div class="kicker">Agent ID</div>
+    <h1 style="font-size: clamp(34px, 5vw, 48px)">Who sent this assistant?</h1>
+    <p>When someone’s AI assistant acts for them through their Little Dipper, it carries an agent ID. Anyone it contacts can check that a real person sent it, whether Big Dipper verified who they are, and what it’s for.</p>
+  </div>
+
+  <div class="narrow prose">
+    <h2>In a message</h2>
+    <p>An email or form written by someone’s assistant can end with a line like this:</p>
+    <p><code>✓ Jane Rivera · verified agent ID · jane.mylittledipper.org/a/k3J9x2</code></p>
+    <p>Open the link to check it at <a href="/check">thebigdipper.org/check</a>. The page shows who sent it, what it’s for and who it was meant for, and checks every signature in your browser.</p>
+
+    <h2>In a web request</h2>
+    <p>A Little Dipper sends requests for its owner itself, signed with <a href="https://www.rfc-editor.org/rfc/rfc9421">HTTP Message Signatures (RFC 9421)</a> in the format of <a href="https://datatracker.ietf.org/doc/draft-meunier-web-bot-auth-architecture/">Web Bot Auth</a> (a draft standard). Each request carries these headers:</p>
+    <ul>
+      <li><code>Signature-Agent</code>: the Little Dipper that sent it. Its key is at <code>/.well-known/http-message-signatures-directory</code> on that address.</li>
+      <li><code>Agent-Purpose</code>: what it’s for, such as <code>ask-questions</code>, <code>compare-prices</code> or <code>create-free-accounts</code>.</li>
+      <li><code>Agent-Assistant</code>: which assistant sent it, such as Claude.</li>
+      <li><code>Agent-ID</code>: a link to the person behind it, the same kind as in a message.</li>
+      <li><code>Signature-Input</code> and <code>Signature</code>: the signature over the method, the address, the body’s digest and the four headers above, good for 5 minutes, tagged <code>web-bot-auth</code>.</li>
+    </ul>
+    <p>The purpose is signed, so you can turn away a request that doesn’t fit it. Before sending anything that pays, signs up for a paid plan, shares sensitive details or can’t be undone, a Little Dipper asks its owner. It spots card, bank and ID numbers itself; for the rest it relies on the assistant to say what a request does.</p>
+
+    <h2>Check one</h2>
+    <ul>
+      <li><strong>Paste it:</strong> <a href="/check#request">thebigdipper.org/check#request</a> takes a request’s method, address, headers and body, and checks it in your browser.</li>
+      <li><strong>Send one:</strong> ask an assistant connected to a Little Dipper to send a test request to <code>{BD_ISSUER}/agent/echo</code>. The answer shows what arrived and every check, pass or fail. Nothing is kept.</li>
+      <li><strong>Check it yourself:</strong> with any RFC 9421 library and the key in the sender’s key directory, then the agent ID link for who they are.</li>
+    </ul>
+
+    <h2>Say that you check them</h2>
+    <p>Answer <code>GET /.well-known/agent-id</code> with <code>{'{ "version": 1, "checks": ["web-bot-auth"] }'}</code>. Assistants with permission to create free accounts only do so on sites that answer this way. Everywhere else, they ask their owner first.</p>
+
+    <h2>What it doesn’t tell you</h2>
+    <p>An agent ID says who sent the assistant and what it’s for. It shows only the facts the person chose to share, usually their name and whether they’re over 18 or 21. It doesn’t say which AI model wrote the request, and it doesn’t make the person’s assistant always right.</p>
+  </div>
+</Base>
