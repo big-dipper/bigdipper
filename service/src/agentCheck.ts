@@ -30,7 +30,7 @@ function makeAgentCheck(deps) {
   var spkiFromJwkX = function (x) { var raw = unb64(x), pre = [0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00], out = new Uint8Array(44); out.set(pre); out.set(raw, 12); return b64(out); };
   var words = function (v) { return String(v || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').filter(Boolean); };
   var sameName = function (a, b) { var p = words(a), q = words(b); if (!p.length || !q.length || p[0] !== q[0] || p[p.length - 1] !== q[q.length - 1]) return false; var i = 0; for (var j = 0; j < q.length; j++) if (q[j] === p[i]) i++; return i === p.length; };
-  var PURPOSES = { 'ask-questions': 'Ask questions', 'compare-prices': 'Compare prices', 'create-free-accounts': 'Create free accounts', 'book-appointments': 'Book appointments', 'cancel-free-trials': 'Cancel free trials', 'request-quotes': 'Request quotes' };
+  var PURPOSES = { 'look-things-up': 'Look things up', 'ask-questions': 'Ask questions', 'compare-prices': 'Compare prices', 'create-free-accounts': 'Create free accounts', 'book-appointments': 'Book appointments', 'cancel-free-trials': 'Cancel free trials', 'request-quotes': 'Request quotes' };
   var json = async function (url) { var r = await doFetch(url, { cache: 'no-store', referrerPolicy: 'no-referrer' }); var body = null; try { body = await r.json(); } catch (e) {} return { status: r.status, ok: r.ok, body: body }; };
 
   // ── a vouch ─────────────────────────────────────────────────────────────
