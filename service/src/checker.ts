@@ -174,6 +174,9 @@ ${AGENT_CHECK_JS}
         $('agentverified').hidden = !r.verified;
       }
       $('agentmeans').hidden = false;
+      // A failed check vouches for nothing: no "Big Dipper checked this person", no "checked against this key".
+      if (!r.ok || !r.verified) $('agentverified').hidden = true;
+      if (!r.ok || !r.verified) { const k = $('fp').closest('main').querySelectorAll('h2'); for (const h of k) if (h.textContent === 'Big Dipper’s key') { h.hidden = true; let n = h.nextElementSibling; while (n && n.tagName !== 'H2' && n.tagName !== 'DETAILS' && !(n.tagName === 'P' && n.querySelector('a[href="https://thebigdipper.org"]'))) { n.hidden = true; n = n.nextElementSibling; } } }
       if (v) { $('tvouch').textContent = JSON.stringify(v, null, 2); $('tagent').hidden = false; $('tech').hidden = false; }
       if (r.signatureBase) { $('tbase').textContent = r.signatureBase; $('tagent').hidden = false; $('tech').hidden = false; }
       for (const f of r.facts || []) { const b = document.createElement('div'); b.className = 'fact'; b.innerHTML = ''; const h = document.createElement('b'); h.textContent = f.fact; b.append(h); for (const t of ['value: ' + JSON.stringify(f.value), 'salt: ' + f.salt, 'recomputed: ' + f.recomputed, 'signed: ' + f.signed]) { const d = document.createElement('div'); d.textContent = t; b.append(d); } const m = document.createElement('div'); m.className = f.match ? 'm' : 'x'; m.textContent = f.match ? '✓ match' : '✗ different'; b.append(m); $('tfacts').append(b); }
