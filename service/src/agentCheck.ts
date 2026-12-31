@@ -142,13 +142,20 @@ function makeAgentCheck(deps) {
     lines.push('"@signature-params": ' + raw);
     var base = lines.join('\n');
     out.signatureBase = base;
-    if (covered.indexOf('content-digest') >= 0 && r.body !== undefined && r.body !== null) {
-      var dg = 'sha-256=:' + b64(await sha(typeof r.body === 'string' ? enc(r.body) : r.body)) + ':';
-      if (h['content-digest'] !== dg) return fail('The body was changed', 'Its digest doesn’t match the one that was signed.');
+    // A body has to be covered by the signature, through its digest, and has to match it.
+    var bodyBytes = r.body === undefined || r.body === null ? null : typeof r.body === 'string' ? enc(r.body) : r.body;
+    var hasBody = !!bodyBytes && bodyBytes.length > 0;
+    if (hasBody && covered.indexOf('content-digest') < 0) return fail('The body isn’t signed', 'It has a body, but its digest isn’t covered by the signature, so it could have been changed.');
+    var bodyOk = false;
+    if (hasBody) {
+      var dg = 'sha-256=:' + b64(await sha(bodyBytes)) + ':';
+      if (h['content-digest'] !== dg) return fail('The body was changed', 'We hashed the body we received, and it doesn’t match the digest that was signed.');
+      bodyOk = true;
     }
     var spki = spkiFromJwkX(jwk.x);
     if (!(await verifyRaw(spki, enc(base), unb64(ms[1])))) return fail('The signature doesn’t match', 'Either it was changed on the way, or it wasn’t signed by ' + origin.replace(/^https?:\/\//, '') + '.');
     step('ok', 'Signed by ' + origin.replace(/^https?:\/\//, ''), 'RFC 9421 signature, checked against the key in its key directory (' + params.keyid + ').');
+    if (bodyOk) step('ok', 'The message wasn’t changed', 'We hashed the body we received (SHA-256), and it matches the digest the sender signed.');
     out.purpose = h['agent-purpose']; out.assistant = sfStr(h['agent-assistant']);
     step('ok', 'It says what it’s for', (PURPOSES[out.purpose] || out.purpose) + (out.assistant ? ', sent by ' + out.assistant : '') + '. Both are covered by the signature.');
     var agentId = sfStr(h['agent-id']);

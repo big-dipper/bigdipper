@@ -31,7 +31,7 @@ import { BD_ISSUER } from '../lib/keys';
     <ul>
       <li><strong>Paste it:</strong> <a href="/check#request">thebigdipper.org/check#request</a> takes a request’s method, address, headers and body, and checks it in your browser.</li>
       <li><strong>Send one:</strong> ask an assistant connected to a Little Dipper to send a test request to <code>{BD_ISSUER}/agent/echo</code>. The answer shows what arrived and every check, pass or fail. Nothing is kept.</li>
-      <li><strong>Check it yourself:</strong> with any RFC 9421 library and the key in the sender’s key directory, then the agent ID link for who they are.</li>
+      <li><strong>Check it yourself:</strong> with any RFC 9421 library and the key in the sender’s key directory, then the agent ID link for who they are. With a body, also hash the body you received (SHA-256) and compare it with <code>Content-Digest</code>, and turn away a request whose digest isn’t covered by the signature. A valid signature alone only proves the digest header wasn’t changed.</li>
     </ul>
 
     <h2>Say that you check them</h2>

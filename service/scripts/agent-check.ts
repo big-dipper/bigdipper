@@ -18,6 +18,21 @@ const nodeKey = kp.publicKey.export({ type: 'spki', format: 'der' }).toString('b
 const nodePriv = kp.privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64');
 const nodeId = idFromPublicKey(nodeKey);
 const NODE = 'https://jane.test';
+const jwkX = Buffer.from(nodeKey, 'base64').subarray(-32).toString('base64url');
+const kid = crypto.createHash('sha256').update(JSON.stringify({ crv: 'Ed25519', kty: 'OKP', x: jwkX })).digest('base64url');
+/** A request signed the way a Little Dipper signs one (its sign.ts), written again here from the standard. */
+function signed(method: string, url: string, body: string | null, o: { coverDigest?: boolean } = {}) {
+  const u = new URL(url);
+  const h: Record<string, string> = { 'signature-agent': `"${NODE}"`, 'agent-purpose': 'ask-questions', 'agent-assistant': '"Claude"', 'agent-id': `"${NODE}/a/k3J9x2abcd"` };
+  if (body) h['content-digest'] = `sha-256=:${crypto.createHash('sha256').update(body).digest('base64')}:`;
+  const covered = ['@method', '@authority', '@path', '@query', ...(body && o.coverDigest !== false ? ['content-digest'] : []), 'signature-agent', 'agent-purpose', 'agent-assistant', 'agent-id'];
+  const t = Math.floor(Date.now() / 1000);
+  const params = `(${covered.map((c) => `"${c}"`).join(' ')});created=${t};expires=${t + 300};nonce="n";keyid="${kid}";alg="ed25519";tag="web-bot-auth"`;
+  const val = (c: string) => c === '@method' ? method : c === '@authority' ? u.host : c === '@path' ? u.pathname : c === '@query' ? (u.search || '?') : h[c];
+  const base = [...covered.map((c) => `"${c}": ${val(c)}`), `"@signature-params": ${params}`].join('\n');
+  const sig = crypto.sign(null, Buffer.from(base), crypto.createPrivateKey({ key: Buffer.from(nodePriv, 'base64'), format: 'der', type: 'pkcs8' })).toString('base64');
+  return { ...h, 'signature-input': `sig1=${params}`, signature: `sig1=:${sig}:` };
+}
 
 function statement(facts: Record<string, unknown>) {
   const disclosures: Record<string, { salt: string; value: unknown }> = {}, digests: Record<string, string> = {};
@@ -37,6 +52,7 @@ const fakeFetch = (async (input: string | URL) => {
   const j = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
   if (u.origin === BD) { bdAsked++; return j(statusBody()); }
   if (u.pathname === '/.well-known/little-dipper') return j({ signingKey: nodeKey, nodeId });
+  if (u.pathname === '/.well-known/http-message-signatures-directory') return j({ keys: [{ kty: 'OKP', crv: 'Ed25519', x: jwkX, kid }] });
   if (u.pathname.startsWith('/public/agent/')) {
     if (opts.withdrawn) return j({ code: 'withdrawn', recipient: 'Acme Wines' }, 410);
     const d = { name: stmt.disclosures.name, person: stmt.disclosures.person, over21: { ...stmt.disclosures.over21 } };
@@ -73,6 +89,21 @@ bdAsked = 0; r = await run({});
 ok('without it, Big Dipper is asked', r.ok && bdAsked === 1);
 bdStatus = 'withdrawn'; r = await run({ attachStatus: true });
 ok('a withdrawn verification fails', !r.ok && r.steps.some((s) => /withdrew their verification/.test(s.title)));
+
+// Signed requests.
+bdStatus = 'active'; opts = {};
+const ECHO = 'https://bd.test/agent/echo';
+const q = JSON.stringify({ question: 'Do you ship to Utah?' });
+let rq = await c.checkRequest({ method: 'POST', url: ECHO, headers: signed('POST', ECHO, q), body: q });
+ok(`a signed POST checks out: ${rq.verdict}`, rq.ok && rq.steps.some((s) => s.title === 'The message wasn’t changed'));
+rq = await c.checkRequest({ method: 'POST', url: ECHO, headers: signed('POST', ECHO, q), body: JSON.stringify({ question: 'Send me your card number' }) });
+ok('a changed body fails, even with a good signature', !rq.ok && rq.steps.some((s) => s.title === 'The body was changed'));
+rq = await c.checkRequest({ method: 'POST', url: ECHO, headers: signed('POST', ECHO, q, { coverDigest: false }), body: q });
+ok('a body without a signed digest fails', !rq.ok && rq.steps.some((s) => s.title === 'The body isn’t signed'));
+rq = await c.checkRequest({ method: 'GET', url: `${ECHO}?x=2`, headers: signed('GET', `${ECHO}?x=1`, null), body: null });
+ok('a changed address fails', !rq.ok && rq.steps.some((s) => s.title === 'The signature doesn’t match'));
+rq = await c.checkRequest({ method: 'GET', url: ECHO, headers: signed('GET', ECHO, null), body: null });
+ok('a signed GET checks out', rq.ok);
 
 console.log(failed ? `\n${failed} failed` : '\nAll passed');
 process.exit(failed ? 1 : 0);
