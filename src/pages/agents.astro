@@ -20,7 +20,7 @@ import { BD_ISSUER } from '../lib/keys';
     <p>A Little Dipper sends requests for its owner itself, signed with <a href="https://www.rfc-editor.org/rfc/rfc9421">HTTP Message Signatures (RFC 9421)</a> in the format of <a href="https://datatracker.ietf.org/doc/draft-meunier-web-bot-auth-architecture/">Web Bot Auth</a> (a draft standard). Each request carries these headers:</p>
     <ul>
       <li><code>Signature-Agent</code>: the Little Dipper that sent it. Its key is at <code>/.well-known/http-message-signatures-directory</code> on that address.</li>
-      <li><code>Agent-Purpose</code>: what it’s for, such as <code>ask-questions</code>, <code>compare-prices</code> or <code>create-free-accounts</code>.</li>
+      <li><code>Agent-Purpose</code>: what it’s for, such as <code>ask-questions</code>, <code>request-quotes</code> or <code>create-free-accounts</code>.</li>
       <li><code>Agent-Assistant</code>: which assistant sent it, such as Claude.</li>
       <li><code>Agent-ID</code>: a link to the person behind it, the same kind as in a message.</li>
       <li><code>Signature-Input</code> and <code>Signature</code>: the signature over the method, the address, the body’s digest and the four headers above, good for 5 minutes, tagged <code>web-bot-auth</code>.</li>
